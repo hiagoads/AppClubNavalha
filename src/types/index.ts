@@ -101,6 +101,8 @@ export interface ClientBonus {
   category?: 'weekly_podium' | 'rank_level' | 'special';
   totalHours?: number; // For vip_hours
   usedHours?: number; // For vip_hours
+  bonusPoints?: number; // For points rank bonus
+  level?: number; // Tier level that awarded this bonus
   isRedeemed?: boolean; // For single-use bonuses
   createdAt: string;
   expiresAt?: string; // Data/hora limite de expiração (ex: 7 dias / próximo fechamento)

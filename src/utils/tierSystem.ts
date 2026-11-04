@@ -166,7 +166,7 @@ export const getClientTier = (
   },
   thresholds?: number[]
 ) => {
-  const lifetime = Math.max(0, client.lifetimePoints ?? Math.max(client.points || 0, client.seasonalPoints || 0));
+  const lifetime = Math.max(0, client.lifetimePoints ?? (client.seasonalPoints || 0));
   const effectiveThresholds = (thresholds && thresholds.length >= 8) ? thresholds : activeThresholds;
 
   // Level is strictly 1 per 10,000 lifetime points
@@ -175,7 +175,7 @@ export const getClientTier = (
   // Se houver override manual ativo definido pelo administrador
   if (client.manualTierOverride && typeof client.manualTierLevel === 'number' && client.manualTierLevel >= 1 && client.manualTierLevel <= 8) {
     const forcedTier = client.manualTierLevel;
-    const currentPoints = Math.max(0, client.seasonalPoints ?? client.seasonHighestPoints ?? 0);
+    const currentPoints = Math.max(0, client.seasonalPoints ?? 0);
     const currentThreshold = effectiveThresholds[forcedTier - 1] || 0;
     let nextThreshold = null;
     let progressPercentage = 100;
@@ -215,17 +215,15 @@ export const getClientTier = (
     };
   }
   
-  // Pontos de pico da temporada atual (não são reduzidos por resgates)
-  // A patente é estritamente conquistada com base nos pontos da temporada (seasonalPoints / seasonHighestPoints)
-  // e NUNCA pelo saldo gastável (points), permitindo conceder saldo para resgates sem subir a patente indevidamente.
+  // Pontos da temporada atual (não são reduzidos por resgates, pois resgates abatem apenas de 'points').
+  // A patente é estritamente conquistada com base nos pontos da temporada (seasonalPoints)
+  // e NUNCA por pontos bônus ou pelo saldo gastável (points).
   const peakSeasonalPoints = Math.max(
     0,
-    client.seasonHighestPoints ?? 0,
-    client.highestSeasonalPoints ?? 0,
     client.seasonalPoints ?? 0
   );
 
-  // A patente é estritamente conquistada com base nos pontos de pico da temporada atual
+  // A patente é estritamente conquistada com base nos pontos da temporada atual
   // e nas metas de pontos (thresholds) ativas definidas pelo administrador
   const tierInfo = getLevelTier(peakSeasonalPoints, effectiveThresholds, 1);
 
@@ -269,7 +267,7 @@ export function parseDateToMs(val: any): number {
  * Critérios Oficiais de Ordenação e Desempate do Ranking do Clube:
  * 1º Critério: Pontuação da Semana / Período (weeklyPoints maior)
  * 2º Critério (Desempate 1): Quem atingiu a pontuação primeiro (lastPointsUpdate / data do último serviço mais antiga)
- * 3º Critério (Desempate 2): Maior XP histórico acumulado (lifetimePoints ou seasonalPoints maior)
+ * 3º Critério (Desempate 2): Maior XP histórico acumulado (lifetimePoints ou seasonalPoints maior, sem incluir pontos bônus)
  * 4º Critério (Fallback): Ordem alfabética pelo nome de usuário
  */
 export const compareClientsForRanking = (a: any, b: any): number => {
@@ -292,9 +290,9 @@ export const compareClientsForRanking = (a: any, b: any): number => {
     return timeA - timeB; // Menor timestamp = data/hora anterior = alcançou primeiro
   }
 
-  // 3º Critério: Maior XP acumulado vitalício / histórico
-  const lifetimeA = Math.max(0, a.lifetimePoints ?? 0, a.seasonalPoints ?? 0, a.points ?? 0);
-  const lifetimeB = Math.max(0, b.lifetimePoints ?? 0, b.seasonalPoints ?? 0, b.points ?? 0);
+  // 3º Critério: Maior XP acumulado vitalício / histórico (sem pontos bônus de saldo)
+  const lifetimeA = Math.max(0, a.lifetimePoints ?? 0, a.seasonalPoints ?? 0);
+  const lifetimeB = Math.max(0, b.lifetimePoints ?? 0, b.seasonalPoints ?? 0);
   if (lifetimeB !== lifetimeA) {
     return lifetimeB - lifetimeA;
   }

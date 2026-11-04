@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { DEFAULT_THRESHOLDS, getActiveThresholds, setActiveThresholds } from '../utils/tierSystem';
-import { DEFAULT_RANK_BONUSES, RankBonusDefinition, getActiveRankBonuses, setActiveRankBonuses } from '../utils/bonusSystem';
+import { DEFAULT_RANK_BONUSES, DEFAULT_WEEKLY_BONUSES, RankBonusDefinition, getActiveRankBonuses, setActiveRankBonuses, getActiveWeeklyBonuses, setActiveWeeklyBonuses } from '../utils/bonusSystem';
 
 export interface RewardItem {
   id: string;
@@ -92,6 +92,7 @@ export function useGamificationSettings() {
   });
   const [rewards, setRewards] = useState<RewardItem[]>(DEFAULT_REWARDS);
   const [rankBonuses, setRankBonuses] = useState<RankBonusDefinition[]>(getActiveRankBonuses() || DEFAULT_RANK_BONUSES);
+  const [weeklyBonuses, setWeeklyBonuses] = useState<RankBonusDefinition[]>(getActiveWeeklyBonuses() || DEFAULT_WEEKLY_BONUSES);
   const [seasonStartDate, setSeasonStartDate] = useState<string>('');
   const [seasonEndDate, setSeasonEndDate] = useState<string>('');
   const [seasonDurationMonths, setSeasonDurationMonths] = useState<number>(3);
@@ -116,6 +117,10 @@ export function useGamificationSettings() {
         if (data.rankBonuses && Array.isArray(data.rankBonuses)) {
           setRankBonuses(data.rankBonuses);
           setActiveRankBonuses(data.rankBonuses);
+        }
+        if (data.weeklyBonuses && Array.isArray(data.weeklyBonuses)) {
+          setWeeklyBonuses(data.weeklyBonuses);
+          setActiveWeeklyBonuses(data.weeklyBonuses);
         }
         if (data.seasonStartDate) {
           setSeasonStartDate(data.seasonStartDate);
@@ -158,6 +163,7 @@ export function useGamificationSettings() {
     tierThresholds: thresholds,
     rewards, 
     rankBonuses,
+    weeklyBonuses,
     seasonStartDate, 
     seasonEndDate,
     seasonDurationMonths, 

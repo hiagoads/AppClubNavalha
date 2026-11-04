@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Gift, Plus, Trash2, Sparkles, Trophy, RotateCcw, Check, Loader2, Users, AlertCircle } from 'lucide-react';
-import { RankBonusDefinition, DEFAULT_RANK_BONUSES } from '../../utils/bonusSystem';
+import { RankBonusDefinition, DEFAULT_RANK_BONUSES, DEFAULT_WEEKLY_BONUSES } from '../../utils/bonusSystem';
 import { getTierTheme } from '../../utils/tierSystem';
 import toast from 'react-hot-toast';
 
@@ -11,6 +11,7 @@ interface EditRankBonusModalProps {
   tierName: string;
   currentBonuses: RankBonusDefinition[];
   clientCount?: number;
+  mode?: 'rank' | 'weekly';
   onSave: (tierLevel: number, bonuses: RankBonusDefinition[], syncClients?: boolean) => Promise<void> | void;
 }
 
@@ -21,6 +22,7 @@ export function EditRankBonusModal({
   tierName,
   currentBonuses,
   clientCount = 0,
+  mode = 'rank',
   onSave,
 }: EditRankBonusModalProps) {
   const [bonuses, setBonuses] = useState<RankBonusDefinition[]>(() => {
@@ -55,7 +57,25 @@ export function EditRankBonusModal({
   const theme = getTierTheme(tierLevel);
 
   const getDefaultTitleForType = (type: RankBonusDefinition['type'], hours = 1, pts = 5000) => {
-    const safeName = tierName || 'Patente';
+    const safeName = tierName || (mode === 'weekly' ? `${tierLevel}º da Semana` : 'Patente');
+    if (mode === 'weekly') {
+      switch (type) {
+        case 'vip_hours':
+          return `${hours} Hora${hours > 1 ? 's' : ''} VIP (${safeName})`;
+        case 'points':
+          return `+${pts.toLocaleString('pt-BR')} pts p/ Trocas (${safeName})`;
+        case 'popsicle':
+          return `Picolé Grátis (${safeName})`;
+        case 'discount_50':
+          return `50% OFF (${safeName})`;
+        case 'unlimited_vip':
+          return `Acesso Livre VIP (${safeName})`;
+        case 'custom':
+          return `Prêmio Especial (${safeName})`;
+        default:
+          return `Prêmio ${safeName}`;
+      }
+    }
     switch (type) {
       case 'vip_hours':
         return `Bônus Patente ${safeName} (${hours}h VIP)`;
@@ -76,12 +96,13 @@ export function EditRankBonusModal({
 
   const handleAddBonus = (type: RankBonusDefinition['type'] = 'vip_hours') => {
     const timestamp = Date.now();
-    const safeTierName = tierName || 'Patente';
+    const safeTierName = tierName || (mode === 'weekly' ? `${tierLevel}º da Semana` : 'Patente');
     const rand = Math.random().toString(36).substring(2, 7);
+    const prefix = mode === 'weekly' ? 'weekly' : 'rank';
     const newBonus: RankBonusDefinition = {
       level: tierLevel,
       tierName: safeTierName,
-      rankKey: `rank_${safeTierName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${type}_${timestamp}_${rand}`,
+      rankKey: `${prefix}_${safeTierName.toLowerCase().replace(/[^a-z0-9]/g, '_')}_${type}_${timestamp}_${rand}`,
       title: getDefaultTitleForType(type, type === 'vip_hours' ? 1 : undefined, type === 'points' ? 5000 : undefined),
       type,
       ...(type === 'vip_hours' ? { totalHours: 1 } : {}),
@@ -154,9 +175,10 @@ export function EditRankBonusModal({
   };
 
   const handleRestoreDefault = () => {
-    const defaultForTier = DEFAULT_RANK_BONUSES.filter(b => b.level === tierLevel);
+    const sourceDefaults = mode === 'weekly' ? DEFAULT_WEEKLY_BONUSES : DEFAULT_RANK_BONUSES;
+    const defaultForTier = sourceDefaults.filter(b => b.level === tierLevel);
     setBonuses(JSON.parse(JSON.stringify(defaultForTier)));
-    toast.success(`Prêmios padrão da patente ${tierName} restaurados.`);
+    toast.success(`Prêmios padrão de ${tierName} restaurados.`);
   };
 
   const handleClearAll = () => {
@@ -216,11 +238,13 @@ export function EditRankBonusModal({
                     Editar Prêmios: {tierName}
                   </h3>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${theme.bg} bg-opacity-20 ${theme.text} border border-current border-opacity-30 uppercase`}>
-                    Nível {tierLevel}
+                    {mode === 'weekly' ? `${tierLevel}º Colocado` : `Nível ${tierLevel}`}
                   </span>
                 </div>
                 <p className="text-xs text-white/50 mt-0.5">
-                  Recompensas creditadas ao cliente no momento em que alcançar esta patente
+                  {mode === 'weekly'
+                    ? 'Recompensas concedidas ao ganhador ao encerrar o Ranking Semanal (validade: 1 semana)'
+                    : 'Recompensas creditadas ao cliente no momento em que alcançar esta patente'}
                 </p>
               </div>
             </div>
@@ -515,27 +539,29 @@ export function EditRankBonusModal({
               </div>
             )}
 
-            {/* Opção de Sincronização Automática com Clientes Existentes */}
-            <div className="p-3.5 bg-black/40 border border-white/10 rounded-2xl space-y-2">
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={syncWithClients}
-                  onChange={(e) => setSyncWithClients(e.target.checked)}
-                  disabled={isSaving}
-                  className="mt-0.5 rounded border-white/20 bg-black/50 text-gold focus:ring-gold"
-                />
-                <div className="text-xs">
-                  <span className="font-bold text-white flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-gold" />
-                    Atualizar clientes que já atingiram esta patente
-                  </span>
-                  <p className="text-[11px] text-white/50 mt-0.5">
-                    Atualiza os prêmios para todos os clientes com patente <strong>{tierName}</strong> ou superior {clientCount > 0 ? `(${clientCount} cliente(s))` : ''}.
-                  </p>
-                </div>
-              </label>
-            </div>
+            {/* Opção de Sincronização Automática com Clientes Existentes (apenas para Patentes) */}
+            {mode === 'rank' && (
+              <div className="p-3.5 bg-black/40 border border-white/10 rounded-2xl space-y-2">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncWithClients}
+                    onChange={(e) => setSyncWithClients(e.target.checked)}
+                    disabled={isSaving}
+                    className="mt-0.5 rounded border-white/20 bg-black/50 text-gold focus:ring-gold"
+                  />
+                  <div className="text-xs">
+                    <span className="font-bold text-white flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-gold" />
+                      Atualizar clientes que já atingiram esta patente
+                    </span>
+                    <p className="text-[11px] text-white/50 mt-0.5">
+                      Atualiza os prêmios para todos os clientes com patente <strong>{tierName}</strong> ou superior {clientCount > 0 ? `(${clientCount} cliente(s))` : ''}.
+                    </p>
+                  </div>
+                </label>
+              </div>
+            )}
 
             {/* Modal Footer */}
             <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-3">
@@ -564,7 +590,11 @@ export function EditRankBonusModal({
                 ) : (
                   <>
                     <Check className="w-4 h-4 text-black" />
-                    <span>{bonuses.length === 0 ? 'Salvar Patente Sem Bônus' : 'Salvar Prêmios da Patente'}</span>
+                    <span>
+                      {bonuses.length === 0
+                        ? (mode === 'weekly' ? 'Salvar Posição Sem Prêmio' : 'Salvar Patente Sem Bônus')
+                        : (mode === 'weekly' ? 'Salvar Prêmios do Ranking Semanal' : 'Salvar Prêmios da Patente')}
+                    </span>
                   </>
                 )}
               </button>

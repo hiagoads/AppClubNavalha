@@ -53,6 +53,32 @@ export function getCurrentWeekWindow(lastWeekClosedAt?: any): { startTime: Date;
   };
 }
 
+function isBonusOnlyTransaction(tx: any): boolean {
+  if (!tx) return false;
+  if (tx.scope === 'weekly_only' || tx.scope === 'all_balances' || tx.scope === 'seasonal_only') {
+    return false;
+  }
+  if (tx.scope === 'balance_only' || tx.type === 'rank_bonus' || tx.type === 'bonus') {
+    return true;
+  }
+  const desc = String(tx.description || '').toLowerCase();
+  if (
+    desc.includes('bônus de patente') ||
+    desc.includes('bonus de patente') ||
+    desc.includes('bônus patente') ||
+    desc.includes('bonus patente') ||
+    desc.includes('bônus manual de saldo') ||
+    desc.includes('bonus manual de saldo') ||
+    desc.includes('crédito de saldo gastável') ||
+    desc.includes('credito de saldo gastavel') ||
+    desc.includes('exclusivo p/ trocas') ||
+    desc.includes('exclusivamente para trocas')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export interface ReconcileResult {
   checkedCount: number;
   updatedCount: number;
@@ -70,8 +96,8 @@ let isReconcilingGlobal = false;
  * 2. Examina todos os clientes cadastrados.
  * 3. Analisa transações (point_transactions) e atendimentos finalizados (bookings com pointsAwarded).
  * 4. Garante estritamente que pontuações da semana passada NÃO interfiram no ranking semanal.
- * 5. Garante que qualquer cliente que pontuou nesta semana esteja no ranking com pontuação precisa.
- * 6. Reconcilia e atualiza a Patente do cliente com base nos pontos de pico e metas do admin.
+ * 5. Garante que pontos de bônus ou subida de patente NUNCA contem no ranking semanal ou para subir de patente.
+ * 6. Reconcilia e atualiza a Patente do cliente com base nos pontos da temporada e metas do admin.
  * 7. Concede automaticamente os bônus de patente pendentes se o cliente subiu de nível.
  */
 export async function reconcileAllClientsPointsAndTiers(options?: {
@@ -253,10 +279,10 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
         const clientCompletedBookings = completedBookingsByClient[client.id] || [];
 
         let calculatedWeeklyPoints = 0;
-        let hasActivityThisWeek = false;
+        let legacyRankBonusSeasonalDeduction = 0;
         const depWeeklyMap: Record<string, number> = {};
 
-        // 1. Processa point_transactions da semana atual
+        // 1. Processa point_transactions
         for (const tx of clientTxs) {
           // Auto-reparação das transações de auditoria da semana que foram registradas com 0 pontos:
           if ((tx.id === 'X1rSGfR3wzkhYGcN53KP' || tx.id === 'AyFzL10IRlSiHv7lxrkU') && Number(tx.points || 0) === 0) {
@@ -278,31 +304,58 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
             } catch {}
           }
 
+          // Auto-reparação de transações antigas de Bônus de Patente que foram gravadas como 'earned' sem scope 'balance_only'
+          const descLower = String(tx.description || '').toLowerCase();
+          if (
+            (descLower.includes('bônus de patente') || descLower.includes('bonus de patente')) &&
+            tx.scope !== 'balance_only'
+          ) {
+            const bonusPts = Math.max(0, Number(tx.points || 0));
+            legacyRankBonusSeasonalDeduction += bonusPts;
+            tx.type = 'rank_bonus';
+            tx.scope = 'balance_only';
+            tx.weeklyPointsChange = 0;
+            tx.seasonalPointsChange = 0;
+            try {
+              updateDoc(doc(db, 'point_transactions', tx.id), {
+                type: 'rank_bonus',
+                scope: 'balance_only',
+                weeklyPointsChange: 0,
+                seasonalPointsChange: 0,
+                balancePointsChange: bonusPts
+              }).catch(() => {});
+            } catch {}
+          }
+
           const txTime = parseDateToMs(tx.createdAt) || parseDateToMs(tx.date);
           if (txTime >= weekStartMs) {
-            hasActivityThisWeek = true;
             const pts = Number(tx.points || 0);
             const isDepTx = !!tx.dependentId;
             let change = 0;
 
+            // REGRA FUNDAMENTAL: Pontos provenientes de bônus ou subida de patente servem EXCLUSIVAMENTE para trocas.
+            // Jamais contabilizam no ranking semanal!
+            if (isBonusOnlyTransaction(tx)) {
+              change = 0;
+            }
             // Se a transação gravou weeklyPointsChange explícito, respeita a alteração da semana
-            if (typeof tx.weeklyPointsChange === 'number') {
+            else if (typeof tx.weeklyPointsChange === 'number') {
               change = tx.weeklyPointsChange;
             }
             // Se foi marcado explicitamente como ajuste exclusivo do ranking semanal
             else if (tx.scope === 'weekly_only') {
               change = pts;
             }
-            // Se foi apenas saldo gastável ('balance_only') ou apenas temporada ('seasonal_only'), NÃO altera o ranking da semana
-            else if (tx.scope === 'balance_only' || tx.scope === 'seasonal_only') {
+            // Se foi apenas temporada ('seasonal_only'), NÃO altera o ranking da semana
+            else if (tx.scope === 'seasonal_only') {
               change = 0;
             }
             // Correções ou ajustes diretos
             else if (tx.scope === 'custom_direct' || tx.type === 'correction') {
               change = pts;
             }
-            // Adições e ganhos gerais
-            else if (tx.type === 'earned' || tx.type === 'manual_add' || tx.type === 'bonus' || pts > 0) {
+            // Adições e ganhos gerais de serviços
+            else if (tx.type === 'earned' || tx.type === 'manual_add' || pts > 0) {
               change = Math.max(0, pts);
             } 
             // Deduções e estornos gerais
@@ -325,7 +378,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
           if (!existingTxBookingIds.has(b.id)) {
             const bTime = parseDateToMs(b.paidAt) || parseDateToMs(b.estimatedEndTime) || parseDateToMs(b.updatedAt) || parseDateToMs(b.createdAt);
             if (bTime >= weekStartMs) {
-              hasActivityThisWeek = true;
               const bPts = Math.max(0, b.pointsAwarded || 0);
               const depId = b.awardedToDependentId || b.dependentId;
               if (depId) {
@@ -357,7 +409,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
         }
 
         // 3. Pontuação semanal calculada estritamente com base na semana corrente (>= weekStartMs)
-        // Se o cliente não possui pontos registrados na semana corrente, sua pontuação semanal legítima é 0.
         const currentWeeklyInDb = client.weeklyPoints ?? 0;
         if (currentWeeklyInDb !== calculatedWeeklyPoints) {
           updatePayload.weeklyPoints = calculatedWeeklyPoints;
@@ -366,39 +417,19 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
         }
 
         // B) Cálculo da Patente correta e pontos de pico da temporada
-        // Regra estrita do sistema: a patente é calculada EXCLUSIVAMENTE com base nos pontos da temporada (seasonalPoints)
-        // e nos pontos de pico da temporada (seasonHighestPoints).
-        // O saldo gastável (points) NUNCA interfere na patente, permitindo conceder saldo para resgates sem subir a patente indevidamente!
-        const currentSeasonal = Math.max(0, client.seasonalPoints ?? 0);
-        let peakPoints = Math.max(
-          0,
-          client.seasonHighestPoints ?? 0,
-          client.highestSeasonalPoints ?? 0,
-          currentSeasonal
-        );
-
-        // Auto-reparação: Se seasonHighestPoints foi contaminado pelo saldo gastável (points) de versões anteriores
-        if (
-          !client.manualTierOverride &&
-          currentSeasonal < peakPoints &&
-          ((client.seasonHighestPoints ?? 0) === (client.points ?? 0) || (client.highestSeasonalPoints ?? 0) === (client.points ?? 0))
-        ) {
-          peakPoints = currentSeasonal;
-          updatePayload.seasonHighestPoints = currentSeasonal;
-          updatePayload.highestSeasonalPoints = currentSeasonal;
+        // Regra estrita do sistema: a patente é calculada EXCLUSIVAMENTE com base nos pontos da temporada (seasonalPoints).
+        // O saldo gastável (points) e pontos de bônus NUNCA interferem na patente!
+        let currentSeasonal = Math.max(0, (client.seasonalPoints ?? 0) - legacyRankBonusSeasonalDeduction);
+        if (legacyRankBonusSeasonalDeduction > 0 && currentSeasonal !== (client.seasonalPoints ?? 0)) {
+          updatePayload.seasonalPoints = currentSeasonal;
           needsUpdate = true;
         }
 
-        // Se o cliente teve os pontos da temporada zerados por correção ou estorno,
-        // zera também resíduos fantasmas de pico para que a patente volte corretamente para Iniciante (Nv. 1)
-        if (currentSeasonal === 0 && (client.seasonHighestPoints ?? 0) > 0 && !client.manualTierOverride) {
-          peakPoints = 0;
-          updatePayload.seasonHighestPoints = 0;
-          updatePayload.highestSeasonalPoints = 0;
-          needsUpdate = true;
-        }
+        // Como resgates de recompensas ('redeem') descontam apenas de 'points' e nunca de 'seasonalPoints',
+        // o pico legítimo da temporada é estritamente igual ao 'currentSeasonal' (evitando contaminação por pontos bônus de saldo).
+        const peakPoints = currentSeasonal;
 
-        // Calcula a patente exata merecida com base nos pontos de pico e metas ativas definidas pelo admin
+        // Calcula a patente exata merecida com base nos pontos de temporada e metas ativas definidas pelo admin
         let legitimateTierLevel = 1;
         for (let i = thresholdsToUse.length - 1; i >= 0; i--) {
           if (peakPoints >= thresholdsToUse[i]) {
@@ -415,7 +446,8 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
         if (client.level !== targetTierLevel ||
             client.seasonHighestTierLevel !== targetTierLevel ||
             client.highestTierLevel !== targetTierLevel ||
-            (client.seasonHighestPoints ?? 0) !== peakPoints) {
+            (client.seasonHighestPoints ?? 0) !== peakPoints ||
+            (client.highestSeasonalPoints ?? 0) !== peakPoints) {
           
           updatePayload.level = targetTierLevel;
           updatePayload.seasonHighestTierLevel = targetTierLevel;
@@ -429,16 +461,23 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
         // C) Limpeza de bônus indevidos de patentes superiores que o cliente ainda não atingiu
         let clientBonuses: any[] = Array.isArray(client.bonuses) ? [...client.bonuses] : [];
         const initialBonusCount = clientBonuses.length;
+        let revokedRankBonusPoints = 0;
 
         // Filtra para remover bônus de patentes (category === 'rank_level') cujo nível seja maior que o targetTierLevel
         clientBonuses = clientBonuses.filter((b: any) => {
-          if (b.category === 'rank_level' && !b.isRedeemed) {
+          if (b.category === 'rank_level') {
             const bonusTierDef = bonusesToUse.find(cfg => 
               cfg.rankKey === b.rankKey || 
               cfg.title?.trim().toLowerCase() === b.title?.trim().toLowerCase()
             );
             if (bonusTierDef && bonusTierDef.level > targetTierLevel) {
-              return false; // Remove bônus de patente indevida
+              if (b.type === 'points') {
+                revokedRankBonusPoints += Number(b.bonusPoints || bonusTierDef.bonusPoints || 0);
+                return false;
+              }
+              if (!b.isRedeemed) {
+                return false; // Remove bônus de patente indevida não resgatado
+              }
             }
           }
           return true;
@@ -446,6 +485,9 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
 
         if (clientBonuses.length !== initialBonusCount) {
           updatePayload.bonuses = clientBonuses;
+          if (revokedRankBonusPoints > 0) {
+            updatePayload.points = Math.max(0, (client.points ?? 0) - revokedRankBonusPoints);
+          }
           needsUpdate = true;
         }
 
@@ -637,13 +679,15 @@ export async function recalculateAndRestoreWeeklyRanking(options?: {
         const isDepTx = !!tx.dependentId;
         let change = 0;
 
-        if (typeof tx.weeklyPointsChange === 'number') {
+        if (isBonusOnlyTransaction(tx)) {
+          change = 0;
+        } else if (typeof tx.weeklyPointsChange === 'number') {
           change = tx.weeklyPointsChange;
         } else if (tx.scope === 'weekly_only') {
           change = pts;
-        } else if (tx.scope === 'balance_only' || tx.scope === 'seasonal_only') {
+        } else if (tx.scope === 'seasonal_only') {
           change = 0;
-        } else if (tx.type === 'earned' || tx.type === 'manual_add' || tx.type === 'bonus' || pts > 0) {
+        } else if (tx.type === 'earned' || tx.type === 'manual_add' || pts > 0) {
           change = Math.max(0, pts);
         } else if (tx.type === 'manual_remove' || tx.type === 'adjusted' || tx.type === 'reverted' || pts < 0) {
           if (tx.type !== 'redeem') change = pts;

@@ -8,6 +8,7 @@ import { db } from '../../lib/firebase';
 import { collection, query, orderBy, limit, getDocs, onSnapshot } from 'firebase/firestore';
 import { getLevelTier, getClientTier, compareClientsForRanking, parseDateToMs } from '../../utils/tierSystem';
 import { useGamificationSettings } from '../../hooks/useGamificationSettings';
+import { formatWeeklyPositionSummary } from '../../utils/bonusSystem';
 import { reconcileAllClientsPointsAndTiers, getCurrentWeekWindow, recalculateAndRestoreWeeklyRanking } from '../../utils/pointsReconciler';
 import { PastSeason, PastWeek, SeasonPodiumMember } from '../../types';
 
@@ -34,6 +35,7 @@ export function RankingModal({ isOpen, onClose, currentUserId, defaultAvatar }: 
 
   const { 
     thresholds, 
+    weeklyBonuses,
     seasonDates, 
     currentSeasonNumber,
     currentWeekNumber,
@@ -348,15 +350,15 @@ export function RankingModal({ isOpen, onClose, currentUserId, defaultAvatar }: 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] mb-2">
                     <div className="flex items-center gap-2 p-1.5 rounded-lg bg-black/30 border border-yellow-500/20">
                       <span className="w-5 h-5 rounded-full bg-yellow-500 text-carbon font-bold flex items-center justify-center text-[10px] shrink-0">1º</span>
-                      <span className="text-white/80 font-medium">Acesso Livre Sala VIP</span>
+                      <span className="text-white/80 font-medium truncate">{formatWeeklyPositionSummary(weeklyBonuses, 1)}</span>
                     </div>
                     <div className="flex items-center gap-2 p-1.5 rounded-lg bg-black/30 border border-gray-300/20">
                       <span className="w-5 h-5 rounded-full bg-gray-300 text-carbon font-bold flex items-center justify-center text-[10px] shrink-0">2º</span>
-                      <span className="text-white/80 font-medium">1h VIP + Picolé</span>
+                      <span className="text-white/80 font-medium truncate">{formatWeeklyPositionSummary(weeklyBonuses, 2)}</span>
                     </div>
                     <div className="flex items-center gap-2 p-1.5 rounded-lg bg-black/30 border border-amber-700/20">
                       <span className="w-5 h-5 rounded-full bg-amber-700 text-white font-bold flex items-center justify-center text-[10px] shrink-0">3º</span>
-                      <span className="text-white/80 font-medium">Picolé Grátis</span>
+                      <span className="text-white/80 font-medium truncate">{formatWeeklyPositionSummary(weeklyBonuses, 3)}</span>
                     </div>
                   </div>
                   <p className="text-[10px] text-white/50 leading-tight">
@@ -426,7 +428,7 @@ export function RankingModal({ isOpen, onClose, currentUserId, defaultAvatar }: 
                             <p className="text-[10px] font-bold uppercase text-yellow-400 tracking-wider">Campeão</p>
                             <p className="font-bold text-sm text-white truncate">{top1Week?.username || '—'}</p>
                             <p className="text-xs font-mono font-bold text-yellow-400">{(top1Week?.points || 0).toLocaleString('pt-BR')} pts</p>
-                            <p className="text-[10px] text-yellow-200/90 truncate mt-0.5 font-medium">🎁 {top1Week?.reward || 'Acesso Livre VIP'}</p>
+                            <p className="text-[10px] text-yellow-200/90 truncate mt-0.5 font-medium">🎁 {top1Week?.reward || formatWeeklyPositionSummary(weeklyBonuses, 1)}</p>
                           </div>
                         </div>
 
@@ -444,7 +446,7 @@ export function RankingModal({ isOpen, onClose, currentUserId, defaultAvatar }: 
                             <p className="text-[10px] font-bold uppercase text-gray-300 tracking-wider">Vice-Campeão</p>
                             <p className="font-bold text-sm text-white truncate">{top2Week?.username || '—'}</p>
                             <p className="text-xs font-mono font-bold text-gray-300">{(top2Week?.points || 0).toLocaleString('pt-BR')} pts</p>
-                            <p className="text-[10px] text-gray-200/90 truncate mt-0.5 font-medium">🎁 {top2Week?.reward || '1h VIP + Picolé'}</p>
+                            <p className="text-[10px] text-gray-200/90 truncate mt-0.5 font-medium">🎁 {top2Week?.reward || formatWeeklyPositionSummary(weeklyBonuses, 2)}</p>
                           </div>
                         </div>
 
@@ -462,7 +464,7 @@ export function RankingModal({ isOpen, onClose, currentUserId, defaultAvatar }: 
                             <p className="text-[10px] font-bold uppercase text-amber-500 tracking-wider">3º Colocado</p>
                             <p className="font-bold text-sm text-white truncate">{top3Week?.username || '—'}</p>
                             <p className="text-xs font-mono font-bold text-amber-500">{(top3Week?.points || 0).toLocaleString('pt-BR')} pts</p>
-                            <p className="text-[10px] text-amber-200/90 truncate mt-0.5 font-medium">🎁 {top3Week?.reward || 'Picolé Grátis'}</p>
+                            <p className="text-[10px] text-amber-200/90 truncate mt-0.5 font-medium">🎁 {top3Week?.reward || formatWeeklyPositionSummary(weeklyBonuses, 3)}</p>
                           </div>
                         </div>
                       </div>

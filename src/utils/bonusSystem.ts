@@ -127,6 +127,57 @@ export const DEFAULT_RANK_BONUSES: RankBonusDefinition[] = [
 
 export const RANK_BONUSES_CONFIG: RankBonusDefinition[] = DEFAULT_RANK_BONUSES;
 
+export const DEFAULT_WEEKLY_BONUSES: RankBonusDefinition[] = [
+  {
+    level: 1,
+    tierName: '1º da Semana',
+    rankKey: 'weekly_1_unlimited_vip',
+    title: 'Acesso Livre VIP (1º da Semana)',
+    type: 'unlimited_vip',
+  },
+  {
+    level: 2,
+    tierName: '2º da Semana',
+    rankKey: 'weekly_2_vip_1h',
+    title: '1 Hora VIP (2º da Semana)',
+    type: 'vip_hours',
+    totalHours: 1,
+  },
+  {
+    level: 2,
+    tierName: '2º da Semana',
+    rankKey: 'weekly_2_popsicle',
+    title: 'Picolé Grátis (2º da Semana)',
+    type: 'popsicle',
+  },
+  {
+    level: 3,
+    tierName: '3º da Semana',
+    rankKey: 'weekly_3_popsicle',
+    title: 'Picolé Grátis (3º da Semana)',
+    type: 'popsicle',
+  },
+];
+
+export function formatWeeklyPositionSummary(bonuses: RankBonusDefinition[], position: number): string {
+  const list = (Array.isArray(bonuses) ? bonuses : DEFAULT_WEEKLY_BONUSES).filter(b => b.level === position);
+  if (list.length === 0) return 'Sem prêmio';
+  return list
+    .map(b => {
+      if (b.type === 'vip_hours') return `${b.totalHours || 1}h VIP`;
+      if (b.type === 'unlimited_vip') return 'Acesso Livre VIP';
+      if (b.type === 'popsicle') return 'Picolé Grátis';
+      if (b.type === 'discount_50') return '50% OFF';
+      if (b.type === 'points') return `+${(b.bonusPoints || 0).toLocaleString('pt-BR')} pts`;
+      return b.title
+        .replace(/\(\dº da Semana\)/gi, '')
+        .replace(/Prêmio \dº da Semana/gi, '')
+        .replace(/[()]/g, '')
+        .trim() || b.title;
+    })
+    .join(' + ');
+}
+
 const getInitialRankBonuses = (): RankBonusDefinition[] => {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -140,7 +191,21 @@ const getInitialRankBonuses = (): RankBonusDefinition[] => {
   return [...DEFAULT_RANK_BONUSES];
 };
 
+const getInitialWeeklyBonuses = (): RankBonusDefinition[] => {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const saved = localStorage.getItem('barbearia_weekly_bonuses');
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    }
+  } catch (e) {}
+  return [...DEFAULT_WEEKLY_BONUSES];
+};
+
 let activeRankBonuses: RankBonusDefinition[] = getInitialRankBonuses();
+let activeWeeklyBonuses: RankBonusDefinition[] = getInitialWeeklyBonuses();
 
 try {
   onSnapshot(doc(db, 'settings', 'gamification'), (docSnap) => {
@@ -154,9 +219,17 @@ try {
           }
         } catch (e) {}
       }
+      if (Array.isArray(data.weeklyBonuses)) {
+        activeWeeklyBonuses = data.weeklyBonuses;
+        try {
+          if (typeof window !== 'undefined' && window.localStorage) {
+            localStorage.setItem('barbearia_weekly_bonuses', JSON.stringify(activeWeeklyBonuses));
+          }
+        } catch (e) {}
+      }
     }
   }, (err) => {
-    if (err.code !== 'permission-denied') console.warn('Error syncing active rank bonuses:', err);
+    if (err.code !== 'permission-denied') console.warn('Error syncing active bonuses:', err);
   });
 } catch (e) {
   console.warn('Failed to attach rankBonuses listener:', e);
@@ -169,6 +242,18 @@ export const setActiveRankBonuses = (bonuses: RankBonusDefinition[]) => {
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         localStorage.setItem('barbearia_rank_bonuses', JSON.stringify(activeRankBonuses));
+      }
+    } catch (e) {}
+  }
+};
+
+export const getActiveWeeklyBonuses = (): RankBonusDefinition[] => activeWeeklyBonuses;
+export const setActiveWeeklyBonuses = (bonuses: RankBonusDefinition[]) => {
+  if (Array.isArray(bonuses)) {
+    activeWeeklyBonuses = [...bonuses];
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        localStorage.setItem('barbearia_weekly_bonuses', JSON.stringify(activeWeeklyBonuses));
       }
     } catch (e) {}
   }
@@ -217,7 +302,7 @@ export function getEligibleRankBonuses(
           createdAt: new Date().toISOString(),
           ...(cfg.totalHours ? { totalHours: cfg.totalHours, usedHours: 0 } : {}),
           ...(cfg.type === 'discount_50' || cfg.type === 'popsicle' || cfg.type === 'custom' || cfg.type === 'unlimited_vip' ? { isRedeemed: false } : {}),
-          ...(cfg.type === 'points' ? { isRedeemed: true } : {})
+          ...(cfg.type === 'points' ? { isRedeemed: true, bonusPoints: cfg.bonusPoints } : {})
         });
 
         if (cfg.bonusPoints && cfg.bonusPoints > 0) {
@@ -325,12 +410,12 @@ export async function checkAndSyncClientRankBonuses(
 
     const currentPts = freshData.points ?? 0;
     const currentSeasonal = freshData.seasonalPoints ?? 0;
+    const currentWeekly = freshData.weeklyPoints ?? 0;
+
+    // REGRA: Pontos provenientes de bônus ou subida de patente servem EXCLUSIVAMENTE para trocas (points).
+    // NUNCA devem ser somados ao ranking semanal (weeklyPoints) nem aos pontos de temporada/patente (seasonalPoints / seasonHighestPoints).
     if (pointsToAdd > 0) {
       updatePayload.points = increment(pointsToAdd);
-      updatePayload.seasonalPoints = increment(pointsToAdd);
-      updatePayload.weeklyPoints = increment(pointsToAdd);
-      updatePayload.seasonHighestPoints = Math.max(freshData.seasonHighestPoints ?? 0, currentSeasonal + pointsToAdd);
-      updatePayload.highestSeasonalPoints = Math.max(freshData.highestSeasonalPoints ?? 0, currentSeasonal + pointsToAdd);
     }
 
     await updateDoc(doc(db, 'clients', clientId), updatePayload);
@@ -341,9 +426,15 @@ export async function checkAndSyncClientRankBonuses(
           clientId,
           clientName: freshData.username || freshData.firstName || 'Cliente',
           points: pointsToAdd,
-          type: 'earned',
-          description: `Bônus de Patente: ${toAddBonuses.find(b => b.type === 'points')?.title || 'Ouro (+5.000 pts)'}`,
+          type: 'rank_bonus',
+          scope: 'balance_only',
+          weeklyPointsChange: 0,
+          seasonalPointsChange: 0,
+          balancePointsChange: pointsToAdd,
           balanceAfter: currentPts + pointsToAdd,
+          seasonalBalanceAfter: currentSeasonal,
+          weeklyBalanceAfter: currentWeekly,
+          description: `Bônus de Patente (Exclusivo p/ Trocas): ${toAddBonuses.find(b => b.type === 'points')?.title || `Patente (+${pointsToAdd} pts)`}`,
           createdAt: nowIso,
         });
       } catch (err) {

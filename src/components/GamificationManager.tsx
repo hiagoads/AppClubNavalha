@@ -8,7 +8,7 @@ import {
   RotateCcw, Sliders, TrendingUp
 } from 'lucide-react';
 import { DEFAULT_THRESHOLDS, getLevelTier, getClientTier, compareClientsForRanking, setActiveThresholds, getTierName, getTierTheme, parseDateToMs } from '../utils/tierSystem';
-import { checkAndSyncClientRankBonuses, RANK_BONUSES_CONFIG, DEFAULT_RANK_BONUSES, RankBonusDefinition, setActiveRankBonuses, getActiveRankBonuses } from '../utils/bonusSystem';
+import { checkAndSyncClientRankBonuses, RANK_BONUSES_CONFIG, DEFAULT_RANK_BONUSES, DEFAULT_WEEKLY_BONUSES, RankBonusDefinition, setActiveRankBonuses, getActiveRankBonuses, getActiveWeeklyBonuses, setActiveWeeklyBonuses, formatWeeklyPositionSummary } from '../utils/bonusSystem';
 import { DEFAULT_REWARDS, RewardItem, calculateSeasonDates } from '../hooks/useGamificationSettings';
 import { useGamificationAutoSync } from '../hooks/useGamificationAutoSync';
 import { getCurrentWeekWindow, recalculateAndRestoreWeeklyRanking } from '../utils/pointsReconciler';
@@ -63,7 +63,9 @@ export function GamificationManager() {
   const [currentWeekNumber, setCurrentWeekNumber] = useState<number>(1);
   const [tierThresholds, setTierThresholds] = useState<number[]>(DEFAULT_THRESHOLDS);
   const [rankBonuses, setRankBonuses] = useState<RankBonusDefinition[]>(getActiveRankBonuses() || DEFAULT_RANK_BONUSES);
+  const [weeklyBonuses, setWeeklyBonuses] = useState<RankBonusDefinition[]>(getActiveWeeklyBonuses() || DEFAULT_WEEKLY_BONUSES);
   const [editingTierForBonus, setEditingTierForBonus] = useState<number | null>(null);
+  const [editingWeeklyPositionForBonus, setEditingWeeklyPositionForBonus] = useState<number | null>(null);
   const [isResetting, setIsResetting] = useState(false);
   const [isRecalculatingWeek, setIsRecalculatingWeek] = useState(false);
   const [isSavingSeason, setIsSavingSeason] = useState(false);
@@ -123,6 +125,12 @@ export function GamificationManager() {
     if (editingTierForBonus === null) return [];
     return rankBonuses.filter(b => b.level === editingTierForBonus);
   }, [rankBonuses, editingTierForBonus]);
+
+  // Prêmios da posição do ranking semanal selecionada para edição
+  const currentWeeklyPositionBonuses = React.useMemo(() => {
+    if (editingWeeklyPositionForBonus === null) return [];
+    return weeklyBonuses.filter(b => b.level === editingWeeklyPositionForBonus);
+  }, [weeklyBonuses, editingWeeklyPositionForBonus]);
 
   // Rewards State
   const [rewards, setRewards] = useState<RewardItem[]>(DEFAULT_REWARDS);
@@ -200,6 +208,10 @@ export function GamificationManager() {
           setRankBonuses(data.rankBonuses);
           setActiveRankBonuses(data.rankBonuses);
         }
+        if (data.weeklyBonuses && Array.isArray(data.weeklyBonuses)) {
+          setWeeklyBonuses(data.weeklyBonuses);
+          setActiveWeeklyBonuses(data.weeklyBonuses);
+        }
         if (data.rewards && Array.isArray(data.rewards)) setRewards(data.rewards);
       }
       setLoading(false);
@@ -266,10 +278,7 @@ export function GamificationManager() {
               const clientData = d.data();
               const peak = Math.max(
                 0,
-                clientData.seasonHighestPoints ?? 0,
-                clientData.highestSeasonalPoints ?? 0,
-                clientData.seasonalPoints ?? 0,
-                clientData.points ?? 0
+                clientData.seasonalPoints ?? 0
               );
               const calculatedTier = getLevelTier(peak, tierThresholds, 1);
               const clientLvl = Math.max(
@@ -343,12 +352,76 @@ export function GamificationManager() {
     }
   };
 
+  const handleSaveWeeklyBonuses = async (
+    positionLevel: number,
+    newPositionBonuses: RankBonusDefinition[]
+  ) => {
+    const otherBonuses = weeklyBonuses.filter(b => b.level !== positionLevel);
+    const updated = [...otherBonuses, ...newPositionBonuses].sort((a, b) => a.level - b.level);
+    setWeeklyBonuses(updated);
+    setActiveWeeklyBonuses(updated);
+
+    try {
+      await setDoc(doc(db, 'settings', 'gamification'), {
+        weeklyBonuses: updated
+      }, { merge: true });
+
+      if (newPositionBonuses.length === 0) {
+        toast.success(`✨ ${positionLevel}º Lugar da Semana definido como sem prêmio!`);
+      } else {
+        toast.success(`🏆 Prêmios do ${positionLevel}º Lugar da Semana salvos com sucesso!`);
+      }
+    } catch (err: any) {
+      if (err.code !== 'permission-denied') console.error('Erro ao salvar prêmios do ranking semanal:', err);
+      toast.error('Erro ao salvar prêmios no banco de dados.');
+      throw err;
+    }
+  };
+
+  const handleDeleteSingleWeeklyBonus = async (bonusToDelete: RankBonusDefinition, posLabel: string) => {
+    const updated = weeklyBonuses.filter(b => {
+      if (b.rankKey && bonusToDelete.rankKey) {
+        return b.rankKey !== bonusToDelete.rankKey;
+      }
+      return !(b.level === bonusToDelete.level && b.title === bonusToDelete.title);
+    });
+    setWeeklyBonuses(updated);
+    setActiveWeeklyBonuses(updated);
+
+    try {
+      await setDoc(doc(db, 'settings', 'gamification'), {
+        weeklyBonuses: updated
+      }, { merge: true });
+      toast.success(`🗑️ Prêmio "${bonusToDelete.title}" excluído do ${posLabel}!`);
+    } catch (e: any) {
+      if (e.code !== 'permission-denied') console.error('Erro ao excluir prêmio semanal:', e);
+      toast.error('Erro ao excluir prêmio do banco de dados.');
+    }
+  };
+
+  const handleQuickSetNoWeeklyBonus = async (positionLevel: number, posLabel: string) => {
+    const updated = weeklyBonuses.filter(b => b.level !== positionLevel);
+    setWeeklyBonuses(updated);
+    setActiveWeeklyBonuses(updated);
+
+    try {
+      await setDoc(doc(db, 'settings', 'gamification'), {
+        weeklyBonuses: updated
+      }, { merge: true });
+      toast.success(`✨ ${posLabel} definido como sem prêmio com sucesso!`);
+    } catch (e: any) {
+      if (e.code !== 'permission-denied') console.error('Erro ao salvar posição sem prêmio:', e);
+      toast.error('Erro ao salvar no banco de dados.');
+    }
+  };
+
   const handleSaveSeason = async () => {
     setIsSavingSeason(true);
     try {
       // Atualiza o cache em memória imediatamente em todo o sistema
       setActiveThresholds(tierThresholds);
       setActiveRankBonuses(rankBonuses);
+      setActiveWeeklyBonuses(weeklyBonuses);
 
       await setDoc(doc(db, 'settings', 'gamification'), {
         seasonStartDate: seasonStart,
@@ -356,7 +429,8 @@ export function GamificationManager() {
         seasonDurationMonths: parseInt(seasonDuration) || 3,
         currentSeasonNumber: Number(currentSeasonNumber),
         tierThresholds,
-        rankBonuses
+        rankBonuses,
+        weeklyBonuses
       }, { merge: true });
 
       // Atualiza também todos os clientes existentes cujas patentes salvas estejam desalinhadas com os novos limites
@@ -366,10 +440,7 @@ export function GamificationManager() {
           const clientData = d.data();
           const peak = Math.max(
             0,
-            clientData.seasonHighestPoints ?? 0,
-            clientData.highestSeasonalPoints ?? 0,
-            clientData.seasonalPoints ?? 0,
-            clientData.points ?? 0
+            clientData.seasonalPoints ?? 0
           );
           const calculatedTier = getLevelTier(peak, tierThresholds, 1);
           const newHighest = (clientData.manualTierOverride && typeof clientData.manualTierLevel === 'number')
@@ -499,10 +570,7 @@ export function GamificationManager() {
       const podiumMembers: SeasonPodiumMember[] = topThreeClients.map((c, idx) => {
         const tier = getClientTier(c, tierThresholds);
         const position = idx + 1;
-        let rewardDesc = 'Prêmio Semanal';
-        if (position === 1) rewardDesc = 'Acesso Livre VIP (1º da Semana)';
-        else if (position === 2) rewardDesc = '1h VIP + Picolé Grátis';
-        else if (position === 3) rewardDesc = 'Picolé Grátis';
+        const rewardDesc = formatWeeklyPositionSummary(weeklyBonuses, position);
 
         return {
           position,
@@ -531,6 +599,7 @@ export function GamificationManager() {
         const c = allClients[i];
         
         let clientBonuses: any[] = c.bonuses || [];
+        let weeklyBonusPointsToAdd = 0;
 
         // 1. Limpar bônus semanais anteriores expirados ou não resgatados da semana que passou
         clientBonuses = clientBonuses.filter((b: any) => {
@@ -543,7 +612,7 @@ export function GamificationManager() {
 
         const addBonusWithoutStacking = (bonusDef: any) => {
           clientBonuses = clientBonuses.filter((b: any) => {
-            if (b.type === bonusDef.type) {
+            if (b.type === bonusDef.type && b.category === 'weekly_podium') {
               if (b.type === 'vip_hours') return (b.usedHours || 0) >= (b.totalHours || 1);
               return b.isRedeemed === true;
             }
@@ -552,51 +621,34 @@ export function GamificationManager() {
           clientBonuses.push(bonusDef);
         };
 
+        const grantPodiumRankPrizes = (rank: number, dependentSuffix?: string) => {
+          const configuredPrizes = weeklyBonuses.filter(b => b.level === rank);
+          configuredPrizes.forEach((cfg) => {
+            const baseTitle = cfg.title || `${rank}º da Semana`;
+            const finalTitle = dependentSuffix ? `${baseTitle} (${dependentSuffix})` : baseTitle;
+
+            addBonusWithoutStacking({
+              id: crypto.randomUUID(),
+              rankKey: cfg.rankKey,
+              title: finalTitle,
+              type: cfg.type,
+              category: 'weekly_podium',
+              createdAt,
+              expiresAt,
+              ...(cfg.type === 'vip_hours' ? { totalHours: cfg.totalHours || 1, usedHours: 0 } : {}),
+              ...(cfg.type === 'points' ? { isRedeemed: true, bonusPoints: cfg.bonusPoints || 0 } : { isRedeemed: false })
+            });
+
+            if (cfg.type === 'points' && cfg.bonusPoints && cfg.bonusPoints > 0) {
+              weeklyBonusPointsToAdd += cfg.bonusPoints;
+            }
+          });
+        };
+
         // Verifica se o titular ficou no Top 3
         const titularCompIdx = allCompetitors.findIndex(comp => !comp.isDependent && comp.id === c.id);
         if (titularCompIdx >= 0 && titularCompIdx < 3) {
-          const rank = titularCompIdx + 1;
-          if (rank === 1) {
-            addBonusWithoutStacking({ 
-              id: crypto.randomUUID(), 
-              title: 'Acesso Livre VIP (1º da Semana)', 
-              type: 'unlimited_vip', 
-              category: 'weekly_podium',
-              isRedeemed: false, 
-              createdAt, 
-              expiresAt 
-            });
-          } else if (rank === 2) {
-            addBonusWithoutStacking({ 
-              id: crypto.randomUUID(), 
-              title: '1 Hora VIP (2º da Semana)', 
-              type: 'vip_hours', 
-              category: 'weekly_podium',
-              totalHours: 1, 
-              usedHours: 0, 
-              createdAt, 
-              expiresAt 
-            });
-            addBonusWithoutStacking({ 
-              id: crypto.randomUUID(), 
-              title: 'Picolé Grátis (2º da Semana)', 
-              type: 'popsicle', 
-              category: 'weekly_podium',
-              isRedeemed: false, 
-              createdAt, 
-              expiresAt 
-            });
-          } else if (rank === 3) {
-            addBonusWithoutStacking({ 
-              id: crypto.randomUUID(), 
-              title: 'Picolé Grátis (3º da Semana)', 
-              type: 'popsicle', 
-              category: 'weekly_podium',
-              isRedeemed: false, 
-              createdAt, 
-              expiresAt 
-            });
-          }
+          grantPodiumRankPrizes(titularCompIdx + 1);
         }
 
         // Verifica se algum dependente deste titular ficou no Top 3
@@ -604,48 +656,7 @@ export function GamificationManager() {
           c.dependents.forEach((dep: any) => {
             const depCompIdx = allCompetitors.findIndex(comp => comp.isDependent && comp.parentId === c.id && comp.dependentId === dep.id);
             if (depCompIdx >= 0 && depCompIdx < 3) {
-              const rank = depCompIdx + 1;
-              if (rank === 1) {
-                addBonusWithoutStacking({ 
-                  id: crypto.randomUUID(), 
-                  title: `Acesso Livre VIP (1º da Semana - Filho ${dep.name})`, 
-                  type: 'unlimited_vip', 
-                  category: 'weekly_podium',
-                  isRedeemed: false, 
-                  createdAt, 
-                  expiresAt 
-                });
-              } else if (rank === 2) {
-                addBonusWithoutStacking({ 
-                  id: crypto.randomUUID(), 
-                  title: `1 Hora VIP (2º da Semana - Filho ${dep.name})`, 
-                  type: 'vip_hours', 
-                  category: 'weekly_podium',
-                  totalHours: 1, 
-                  usedHours: 0, 
-                  createdAt, 
-                  expiresAt 
-                });
-                addBonusWithoutStacking({ 
-                  id: crypto.randomUUID(), 
-                  title: `Picolé Grátis (2º da Semana - Filho ${dep.name})`, 
-                  type: 'popsicle', 
-                  category: 'weekly_podium',
-                  isRedeemed: false, 
-                  createdAt, 
-                  expiresAt 
-                });
-              } else if (rank === 3) {
-                addBonusWithoutStacking({ 
-                  id: crypto.randomUUID(), 
-                  title: `Picolé Grátis (3º da Semana - Filho ${dep.name})`, 
-                  type: 'popsicle', 
-                  category: 'weekly_podium',
-                  isRedeemed: false, 
-                  createdAt, 
-                  expiresAt 
-                });
-              }
+              grantPodiumRankPrizes(depCompIdx + 1, `Filho ${dep.name}`);
             }
           });
         }
@@ -656,11 +667,36 @@ export function GamificationManager() {
           weeklyPoints: 0
         }));
 
-        await updateDoc(doc(db, 'clients', c.id), {
-           weeklyPoints: 0,
-           dependents: updatedDependents,
-           bonuses: clientBonuses
-        });
+        const clientUpdatePayload: any = {
+          weeklyPoints: 0,
+          dependents: updatedDependents,
+          bonuses: clientBonuses
+        };
+
+        // Pontos de bônus do pódio semanal vão EXCLUSIVAMENTE para o saldo de trocas (points), nunca para o ranking ou temporada
+        if (weeklyBonusPointsToAdd > 0) {
+          clientUpdatePayload.points = increment(weeklyBonusPointsToAdd);
+        }
+
+        await updateDoc(doc(db, 'clients', c.id), clientUpdatePayload);
+
+        if (weeklyBonusPointsToAdd > 0) {
+          await addDoc(collection(db, 'point_transactions'), {
+            clientId: c.id,
+            clientName: c.username || c.firstName || 'Cliente',
+            points: weeklyBonusPointsToAdd,
+            type: 'rank_bonus',
+            scope: 'balance_only',
+            weeklyPointsChange: 0,
+            seasonalPointsChange: 0,
+            balancePointsChange: weeklyBonusPointsToAdd,
+            balanceAfter: (c.points || 0) + weeklyBonusPointsToAdd,
+            seasonalBalanceAfter: c.seasonalPoints || 0,
+            weeklyBalanceAfter: 0,
+            description: `Prêmio Pódio Semanal (Exclusivo p/ Trocas): +${weeklyBonusPointsToAdd} pts`,
+            createdAt
+          });
+        }
       }
 
       // 2. Salvar pódio e comprovação dos ganhadores em settings/gamification
@@ -739,7 +775,7 @@ export function GamificationManager() {
       // Build Podium snapshot
       const topPodium = sortedClients.slice(0, 3).map((c, idx) => {
         const pos = idx + 1;
-        const pts = Math.max(c.seasonHighestPoints ?? 0, c.highestSeasonalPoints ?? 0, c.seasonalPoints ?? 0, c.points ?? 0);
+        const pts = Math.max(0, c.seasonalPoints ?? 0);
         const tier = getClientTier(c, tierThresholds);
         let reward = '';
         if (pos === 1) reward = 'Ouro da Temporada';
@@ -758,7 +794,7 @@ export function GamificationManager() {
 
       // Build Top 10 Ranking snapshot
       const seasonRanking = sortedClients.slice(0, 10).map((c, idx) => {
-        const pts = Math.max(c.seasonHighestPoints ?? 0, c.highestSeasonalPoints ?? 0, c.seasonalPoints ?? 0, c.points ?? 0);
+        const pts = Math.max(0, c.seasonalPoints ?? 0);
         const tier = getClientTier(c, tierThresholds);
         return {
           position: idx + 1,
@@ -769,8 +805,8 @@ export function GamificationManager() {
         };
       });
 
-      const totalSeasonalPoints = sortedClients.reduce((acc, c) => acc + Math.max(c.seasonHighestPoints ?? 0, c.highestSeasonalPoints ?? 0, c.seasonalPoints ?? 0, c.points ?? 0), 0);
-      const totalParticipants = sortedClients.filter(c => Math.max(c.seasonHighestPoints ?? 0, c.highestSeasonalPoints ?? 0, c.seasonalPoints ?? 0, c.points ?? 0) > 0).length;
+      const totalSeasonalPoints = sortedClients.reduce((acc, c) => acc + Math.max(0, c.seasonalPoints ?? 0), 0);
+      const totalParticipants = sortedClients.filter(c => Math.max(0, c.seasonalPoints ?? 0) > 0).length;
 
       // 1. Save past season archive to Firestore
       await addDoc(collection(db, 'past_seasons'), {
@@ -1049,7 +1085,7 @@ export function GamificationManager() {
       let newSeasonal = currentSeasonal;
       let newWeekly = currentWeekly;
       let newLifetime = currentLifetime;
-      let seasonHighest = Math.max(0, clientData.seasonHighestPoints ?? 0, clientData.highestSeasonalPoints ?? 0, currentSeasonal, currentPts);
+      let seasonHighest = Math.max(0, currentSeasonal);
       let highestTier = clientData.seasonHighestTierLevel ?? clientData.highestTierLevel ?? 1;
       let deltaPoints = 0;
 
@@ -1060,8 +1096,8 @@ export function GamificationManager() {
         newPts = Math.max(0, parseInt(customDirectPts) || 0);
         newSeasonal = Math.max(0, parseInt(customDirectSeasonal) || 0);
         newWeekly = Math.max(0, parseInt(customDirectWeekly) || 0);
-        newLifetime = Math.max(currentLifetime, newSeasonal, newPts);
-        seasonHighest = Math.max(0, newSeasonal, newPts);
+        newLifetime = Math.max(currentLifetime, newSeasonal);
+        seasonHighest = Math.max(0, newSeasonal);
         const tierInfo = getLevelTier(seasonHighest, tierThresholds, 1);
         highestTier = (clientData.manualTierOverride && typeof clientData.manualTierLevel === 'number')
           ? clientData.manualTierLevel
@@ -1089,6 +1125,7 @@ export function GamificationManager() {
             deltaPoints = pts;
           } else {
             newSeasonal = Math.max(0, currentSeasonal - pts);
+            seasonHighest = Math.max(0, newSeasonal);
             deltaPoints = -(currentSeasonal - newSeasonal);
           }
           const tierInfo = getLevelTier(seasonHighest, tierThresholds, 1);
@@ -1109,14 +1146,14 @@ export function GamificationManager() {
             newSeasonal = currentSeasonal + pts;
             newWeekly = currentWeekly + pts;
             newLifetime = currentLifetime + pts;
-            seasonHighest = Math.max(seasonHighest, newSeasonal, newPts);
+            seasonHighest = Math.max(seasonHighest, newSeasonal);
             deltaPoints = pts;
           } else {
             newPts = Math.max(0, currentPts - pts);
             newSeasonal = Math.max(0, currentSeasonal - pts);
             newWeekly = Math.max(0, currentWeekly - pts);
             newLifetime = Math.max(0, currentLifetime - pts);
-            seasonHighest = Math.max(0, newSeasonal, newPts);
+            seasonHighest = Math.max(0, newSeasonal);
             deltaPoints = -(currentPts - newPts);
           }
           const tierInfo = getLevelTier(seasonHighest, tierThresholds, 1);
@@ -1132,18 +1169,28 @@ export function GamificationManager() {
 
       const nowIso = new Date().toISOString();
 
-      const updateData: any = {
-        points: newPts,
-        seasonalPoints: newSeasonal,
-        seasonHighestPoints: seasonHighest,
-        highestSeasonalPoints: seasonHighest,
-        seasonHighestTierLevel: highestTier,
-        highestTierLevel: highestTier,
-        level: highestTier,
-        weeklyPoints: newWeekly,
-        lifetimePoints: newLifetime,
-        lastPointsUpdate: nowIso
-      };
+      const updateData: any = pointScope === 'balance_only'
+        ? {
+            points: newPts,
+            lastPointsUpdate: nowIso
+          }
+        : pointScope === 'weekly_only'
+        ? {
+            weeklyPoints: newWeekly,
+            lastPointsUpdate: nowIso
+          }
+        : {
+            points: newPts,
+            seasonalPoints: newSeasonal,
+            seasonHighestPoints: seasonHighest,
+            highestSeasonalPoints: seasonHighest,
+            seasonHighestTierLevel: highestTier,
+            highestTierLevel: highestTier,
+            level: highestTier,
+            weeklyPoints: newWeekly,
+            lifetimePoints: newLifetime,
+            lastPointsUpdate: nowIso
+          };
 
       if (isReversionAll || isCustomDirect) {
         updateData.manualTierOverride = false;
@@ -1305,9 +1352,11 @@ export function GamificationManager() {
       }
     }
 
-    const peak = Math.max(0, resSeasonal, resPts);
-    const newTier = getLevelTier(peak, tierThresholds, 1);
+    const peak = Math.max(0, resSeasonal);
     const oldTier = getClientTier(selectedClient, tierThresholds);
+    const newTier = (pointScope === 'balance_only' || pointScope === 'weekly_only')
+      ? oldTier
+      : getLevelTier(peak, tierThresholds, 1);
 
     return {
       curPts,
@@ -2097,6 +2146,135 @@ export function GamificationManager() {
             })}
           </div>
         )}
+      </div>
+
+      {/* Prêmios do Ranking Semanal (Top 3 Pódio) */}
+      <div className="glass-card p-6 border-gold/50 mb-6">
+        <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-4">
+          <div>
+            <h3 className="text-sm font-bold uppercase tracking-widest text-gold flex items-center gap-2">
+              <Crown className="w-4 h-4 text-gold" /> Prêmios do Ranking Semanal (Top 3 Pódio)
+            </h3>
+            <p className="text-sm text-white/60 mt-1">
+              Personalize as recompensas concedidas automaticamente aos 3 primeiros colocados ao encerrar o ciclo da semana.
+            </p>
+          </div>
+          <span className="text-xs font-bold text-amber-400 bg-amber-400/10 border border-amber-400/30 px-3 py-1.5 rounded-xl shrink-0">
+            Validade do Prêmio: 7 dias
+          </span>
+        </div>
+
+        <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3.5 mb-5 flex items-start gap-3">
+          <Sparkles className="w-5 h-5 text-gold shrink-0 mt-0.5" />
+          <div className="text-xs text-white/80 leading-relaxed">
+            <strong className="text-gold">Regra Oficial de Pontos Bônus:</strong> Qualquer prêmio em pontos configurado no pódio semanal ou nas patentes é creditado <strong className="text-white">exclusivamente no saldo para trocas</strong>, sem interferir no Ranking Semanal ou na progressão de Patente.
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {[
+            {
+              level: 1,
+              title: '1º Lugar • Campeão',
+              badgeBg: 'bg-yellow-500 text-carbon',
+              borderClass: 'border-yellow-500/30 from-yellow-500/15 to-yellow-500/5',
+              accentText: 'text-yellow-400'
+            },
+            {
+              level: 2,
+              title: '2º Lugar • Vice-Campeão',
+              badgeBg: 'bg-gray-300 text-carbon',
+              borderClass: 'border-gray-300/30 from-gray-300/15 to-gray-300/5',
+              accentText: 'text-gray-200'
+            },
+            {
+              level: 3,
+              title: '3º Lugar • 3º Colocado',
+              badgeBg: 'bg-amber-700 text-white',
+              borderClass: 'border-amber-700/30 from-amber-700/15 to-amber-700/5',
+              accentText: 'text-amber-500'
+            }
+          ].map((pos) => {
+            const posBonuses = weeklyBonuses.filter(b => b.level === pos.level);
+            return (
+              <div
+                key={pos.level}
+                className={`p-4 rounded-2xl bg-gradient-to-b ${pos.borderClass} border flex flex-col justify-between gap-4`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-7 h-7 rounded-full ${pos.badgeBg} font-black text-xs flex items-center justify-center shadow-md`}>
+                        {pos.level}º
+                      </span>
+                      <div>
+                        <h4 className={`font-bold text-sm ${pos.accentText}`}>{pos.title}</h4>
+                        <p className="text-[10px] text-white/50">Resumo: {formatWeeklyPositionSummary(weeklyBonuses, pos.level)}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Lista de Prêmios da Posição */}
+                  <div className="space-y-1.5 min-h-[68px]">
+                    {posBonuses.length === 0 ? (
+                      <div className="h-full flex items-center justify-center py-4 px-3 rounded-xl bg-black/30 border border-white/5 text-xs text-white/40 italic">
+                        Sem prêmio configurado para {pos.level}º lugar
+                      </div>
+                    ) : (
+                      posBonuses.map((bonus, idx) => (
+                        <div
+                          key={`${pos.level}_${idx}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Gift className="w-3.5 h-3.5 text-gold shrink-0" />
+                            <div className="truncate">
+                              <span className="font-bold text-white">{bonus.title}</span>
+                              {bonus.type === 'points' && bonus.bonusPoints ? (
+                                <span className="ml-1.5 text-[10px] text-emerald-400 font-mono">
+                                  (+{bonus.bonusPoints.toLocaleString('pt-BR')} pts trocas)
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSingleWeeklyBonus(bonus, pos.title)}
+                            className="text-white/30 hover:text-red-400 p-1 rounded-lg hover:bg-red-500/10 transition-colors shrink-0"
+                            title="Remover este prêmio"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 border-t border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setEditingWeeklyPositionForBonus(pos.level)}
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-gold/20 hover:bg-gold/30 text-gold border border-gold/30 text-xs font-bold transition-all"
+                  >
+                    <Edit2 className="w-3.5 h-3.5" />
+                    <span>{posBonuses.length > 0 ? 'Editar Prêmios' : 'Adicionar Prêmio'}</span>
+                  </button>
+                  {posBonuses.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleQuickSetNoWeeklyBonus(pos.level, pos.title)}
+                      className="py-2 px-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 text-xs font-bold transition-all"
+                      title="Deixar posição sem bônus"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Tier Configuration */}
@@ -3131,10 +3309,7 @@ export function GamificationManager() {
       clientCount={clients.filter(c => {
         const peak = Math.max(
           0,
-          c.seasonHighestPoints ?? 0,
-          c.highestSeasonalPoints ?? 0,
-          c.seasonalPoints ?? 0,
-          c.points ?? 0
+          c.seasonalPoints ?? 0
         );
         const calculatedTier = getLevelTier(peak, tierThresholds, 1);
         const clientLvl = Math.max(
@@ -3146,6 +3321,19 @@ export function GamificationManager() {
         return clientLvl >= editingTierForBonus;
       }).length}
       onSave={handleSaveTierBonuses}
+    />
+  )}
+
+  {/* Modal de Edição de Prêmios do Ranking Semanal (Top 3) */}
+  {editingWeeklyPositionForBonus !== null && (
+    <EditRankBonusModal
+      isOpen={true}
+      onClose={() => setEditingWeeklyPositionForBonus(null)}
+      tierLevel={editingWeeklyPositionForBonus}
+      tierName={`${editingWeeklyPositionForBonus}º Lugar da Semana`}
+      currentBonuses={currentWeeklyPositionBonuses}
+      mode="weekly"
+      onSave={(posLevel, bonuses) => handleSaveWeeklyBonuses(posLevel, bonuses)}
     />
   )}
 </div>

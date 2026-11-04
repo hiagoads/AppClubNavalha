@@ -195,14 +195,14 @@ export async function revertCompletedBookingGamification(
       });
     }
 
-    const newPts = Math.max(0, currentPts - pointsToDeduct);
+    let newPts = Math.max(0, currentPts - pointsToDeduct);
     const newSeasonal = Math.max(0, currentSeasonal - pointsToDeduct);
     // Se foi corte de dependente, o weeklyPoints do responsável não mudou na conclusão, logo não deve diminuir
     const newWeekly = depId ? currentWeekly : Math.max(0, currentWeekly - pointsToDeduct);
     const newLifetime = Math.max(0, currentLifetime - pointsToDeduct);
 
     // Reduz o pico sazonal proporcionalmente à dedução sem contaminar com newPts
-    const newPeakSeasonal = Math.max(0, Math.max(0, currentPeakSeasonal - pointsToDeduct), newSeasonal);
+    const newPeakSeasonal = Math.max(0, newSeasonal);
 
     // Nível da conta (1 por 10.000 pontos vitalícios)
     const newLevel = Math.max(1, Math.floor(newLifetime / 10000) + 1);
@@ -214,7 +214,7 @@ export async function revertCompletedBookingGamification(
 
     const previousTierLevel = clientData.seasonHighestTierLevel ?? clientData.highestTierLevel ?? 1;
 
-    // 4. Revogar automaticamente bônus e prêmios pendentes não resgatados de patentes superiores
+    // 4. Revogar automaticamente bônus e prêmios pendentes não resgatados (ou pontos bônus de patente) de patentes superiores
     const tierOrder: Record<string, number> = {
       iniciante: 1,
       bronze: 2,
@@ -227,20 +227,11 @@ export async function revertCompletedBookingGamification(
     };
 
     const revokedBonuses: string[] = [];
+    let revokedBonusPointsTotal = 0;
 
     const updatedBonuses = (clientData.bonuses || []).filter((b: ClientBonus) => {
       // Se for bônus do pódio semanal, preserva (só expira na virada de semana)
       if (b.category === 'weekly_podium' || (b.title && b.title.includes('da Semana'))) {
-        return true;
-      }
-
-      // Se já foi resgatado, preserva o histórico de resgate
-      if (b.isRedeemed) {
-        return true;
-      }
-
-      // Se for bônus de horas VIP e já foram consumidas horas parciais, preserva
-      if (b.type === 'vip_hours' && (b.usedHours || 0) > 0) {
         return true;
       }
 
@@ -258,6 +249,25 @@ export async function revertCompletedBookingGamification(
         }
       }
 
+      // Se for bônus de pontos de patente (ex: +5.000 pts Ouro) e o cliente caiu abaixo dessa patente,
+      // revoga o bônus e subtrai os pontos bônus do saldo gastável (points)
+      if (b.type === 'points' && bonusTierLevel > newTierLevel) {
+        const bPts = Number(b.bonusPoints || 5000);
+        revokedBonusPointsTotal += bPts;
+        revokedBonuses.push(b.title || `Bônus de Pontos Patente Nível ${bonusTierLevel}`);
+        return false;
+      }
+
+      // Se já foi resgatado (para itens físicos/descontos), preserva o histórico de resgate
+      if (b.isRedeemed) {
+        return true;
+      }
+
+      // Se for bônus de horas VIP e já foram consumidas horas parciais, preserva
+      if (b.type === 'vip_hours' && (b.usedHours || 0) > 0) {
+        return true;
+      }
+
       // Se o cliente regrediu para um nível menor que a patente do prêmio, revoga o bônus não resgatado
       if (bonusTierLevel > newTierLevel) {
         revokedBonuses.push(b.title || `Prêmio Patente Nível ${bonusTierLevel}`);
@@ -266,6 +276,10 @@ export async function revertCompletedBookingGamification(
 
       return true;
     });
+
+    if (revokedBonusPointsTotal > 0) {
+      newPts = Math.max(0, newPts - revokedBonusPointsTotal);
+    }
 
     const updatePayload: any = {
       points: newPts,
