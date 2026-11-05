@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { X, User, Phone, CheckCircle2 } from 'lucide-react';
+import { X, User, Phone, CheckCircle2, Scissors, Box, Plus, Minus } from 'lucide-react';
 import { Service, ClientDependent } from '../../types';
-import { formatPhone, parsePhone, parsePrice } from '../../utils';
+import { formatPhone, parsePhone, parsePrice, parseServiceString } from '../../utils';
 
 export interface FormData {
   name: string;
@@ -40,7 +40,7 @@ export function JoinQueueModal({
   dependents,
   parentName
 }: JoinQueueModalProps) {
-  if (!isOpen) return null;
+  const [activeCategoryTab, setActiveCategoryTab] = useState<'services' | 'products'>('services');
 
   const getServicePrice = (s: Service) => {
     if (!s) return 0;
@@ -49,13 +49,118 @@ export function JoinQueueModal({
     return promo > 0 ? promo : reg;
   };
 
-  const selectedServicesTotal = formData.serviceIds.reduce((acc, sName) => {
-    const s = services.find(x => x.name.trim().toLowerCase() === sName.trim().toLowerCase() || x.id === sName);
-    return acc + (s ? getServicePrice(s) : 0);
-  }, 0);
+  // Separação de Serviços e Produtos respeitando estritamente a ordem configurada pelo administrador
+  const sortedServicesList = useMemo(() => {
+    return services
+      .filter(s => !s.isProduct && s.isActive !== false)
+      .sort((a, b) => {
+        const orderA = typeof a.order === 'number' ? a.order : 999999;
+        const orderB = typeof b.order === 'number' ? b.order : 999999;
+        if (orderA !== orderB) return orderA - orderB;
+        return a.name.localeCompare(b.name);
+      });
+  }, [services]);
+
+  const sortedProductsList = useMemo(() => {
+    return services
+      .filter(s => !!s.isProduct && s.isActive !== false)
+      .sort((a, b) => {
+        const orderA = typeof a.order === 'number' ? a.order : 999999;
+        const orderB = typeof b.order === 'number' ? b.order : 999999;
+        if (orderA !== orderB) return orderA - orderB;
+        return a.name.localeCompare(b.name);
+      });
+  }, [services]);
+
+  // Itens atualmente selecionados analisados por quantidade
+  const parsedSelected = useMemo(() => {
+    return parseServiceString(formData.serviceIds);
+  }, [formData.serviceIds]);
+
+  // Contagem de itens selecionados por aba para os badges
+  const selectedServicesCount = useMemo(() => {
+    return parsedSelected.filter(ps => {
+      const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase());
+      return s && !s.isProduct;
+    }).reduce((acc, ps) => acc + ps.quantity, 0);
+  }, [parsedSelected, services]);
+
+  const selectedProductsCount = useMemo(() => {
+    return parsedSelected.filter(ps => {
+      const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase());
+      return s && !!s.isProduct;
+    }).reduce((acc, ps) => acc + ps.quantity, 0);
+  }, [parsedSelected, services]);
+
+  // Alterna a seleção de um serviço
+  const handleToggleService = (serviceName: string) => {
+    setFormData(prev => {
+      let parsed = parseServiceString(prev.serviceIds);
+      const isSelected = parsed.some(ps => ps.name.trim().toLowerCase() === serviceName.trim().toLowerCase());
+      if (isSelected) {
+        parsed = parsed.filter(ps => ps.name.trim().toLowerCase() !== serviceName.trim().toLowerCase());
+      } else {
+        parsed.push({ quantity: 1, name: serviceName });
+      }
+      return {
+        ...prev,
+        serviceIds: parsed.map(p => p.quantity > 1 ? `${p.quantity}x ${p.name}` : p.name)
+      };
+    });
+  };
+
+  // Atualiza quantidade de um produto com + e -
+  const handleUpdateProductQuantity = (productName: string, delta: number) => {
+    setFormData(prev => {
+      let parsed = parseServiceString(prev.serviceIds);
+      const existing = parsed.find(ps => ps.name.trim().toLowerCase() === productName.trim().toLowerCase());
+      if (existing) {
+        existing.quantity += delta;
+        if (existing.quantity <= 0) {
+          parsed = parsed.filter(ps => ps.name.trim().toLowerCase() !== productName.trim().toLowerCase());
+        }
+      } else if (delta > 0) {
+        parsed.push({ quantity: delta, name: productName });
+      }
+      return {
+        ...prev,
+        serviceIds: parsed.map(p => p.quantity > 1 ? `${p.quantity}x ${p.name}` : p.name)
+      };
+    });
+  };
+
+  const getProductQuantity = (productName: string) => {
+    const item = parsedSelected.find(ps => ps.name.trim().toLowerCase() === productName.trim().toLowerCase());
+    return item ? item.quantity : 0;
+  };
+
+  // Cálculo detalhado dos valores
+  const { servicesTotal, productsTotal, totalExpectedPrice } = useMemo(() => {
+    let sSum = 0;
+    let pSum = 0;
+    parsedSelected.forEach(ps => {
+      const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
+      if (s) {
+        const itemPrice = getServicePrice(s) * ps.quantity;
+        if (s.isProduct) {
+          pSum += itemPrice;
+        } else {
+          sSum += itemPrice;
+        }
+      }
+    });
+    const isScheduled = formType === 'scheduled';
+    const fee = isScheduled ? Number(schedulingFee || 0) : 0;
+    return {
+      servicesTotal: sSum,
+      productsTotal: pSum,
+      totalExpectedPrice: sSum + pSum + fee
+    };
+  }, [parsedSelected, services, formType, schedulingFee]);
+
+  if (!isOpen) return null;
 
   const isScheduled = formType === 'scheduled';
-  const totalExpectedPrice = selectedServicesTotal + (isScheduled ? Number(schedulingFee || 0) : 0);
 
   return (
     <motion.div 
@@ -80,7 +185,7 @@ export function JoinQueueModal({
           <button 
             onClick={onClose} 
             className="text-white/40 hover:text-white p-2 -mr-2 -mt-2 transition-colors"
-            aria-label="Fecar"
+            aria-label="Fechar"
           >
             <X className="w-5 h-5" />
           </button>
@@ -212,67 +317,217 @@ export function JoinQueueModal({
             </div>
           )}
 
+          {/* Seletor de Abas Superiores: Serviços vs Produtos */}
           <div>
-            <label className="block text-[10px] uppercase tracking-widest text-white/50 mb-1.5 font-bold">Serviços Desejados</label>
-            <div className="grid grid-cols-2 gap-2 max-h-[28vh] overflow-y-auto pr-1 custom-scrollbar">
-              {services.map(s => {
-                const isSelected = formData.serviceIds.includes(s.name);
-                const regPrice = parsePrice(s.price);
-                const promoPrice = parsePrice(s.promoPrice);
-                const hasPromo = promoPrice > 0 && promoPrice < regPrice;
-
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => {
-                      setFormData(prev => ({
-                        ...prev,
-                        serviceIds: isSelected 
-                          ? prev.serviceIds.filter(id => id !== s.name)
-                          : [...prev.serviceIds, s.name]
-                      }));
-                    }}
-                    className={`p-3 rounded-xl border text-left transition-all relative overflow-hidden group ${
-                      isSelected 
-                        ? 'bg-gold/15 border-gold shadow-md shadow-gold/10 ring-1 ring-gold/40' 
-                        : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20'
-                    }`}
-                  >
-                    <div className="flex justify-between items-start gap-1">
-                      <span className={`font-bold text-sm leading-snug ${isSelected ? 'text-gold' : 'text-white'}`}>
-                        {s.name}
-                      </span>
-                      {isSelected && (
-                        <CheckCircle2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
-                      )}
-                    </div>
-                    <div className="mt-1 flex items-baseline gap-1.5">
-                      {hasPromo ? (
-                        <>
-                          <span className="text-xs font-bold text-gold font-mono">
-                            R$ {promoPrice.toFixed(2)}
-                          </span>
-                          <span className="text-[10px] text-white/40 line-through font-mono">
-                            R$ {regPrice.toFixed(2)}
-                          </span>
-                        </>
-                      ) : (
-                        <span className={`text-xs font-semibold font-mono ${isSelected ? 'text-gold/90' : 'text-white/60'}`}>
-                          R$ {regPrice.toFixed(2)}
-                        </span>
-                      )}
-                      {s.duration > 0 && (
-                        <span className="text-[10px] text-white/30 ml-auto">{s.duration} min</span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-[10px] uppercase tracking-widest text-white/50 font-bold">
+                Escolha o que deseja
+              </label>
+              <span className="text-[10px] text-white/40">
+                {selectedServicesCount} serviço(s) • {selectedProductsCount} produto(s)
+              </span>
             </div>
+
+            <div className="flex p-1 bg-black/40 rounded-2xl border border-white/10 mb-3">
+              <button
+                type="button"
+                onClick={() => setActiveCategoryTab('services')}
+                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  activeCategoryTab === 'services'
+                    ? 'bg-gold/20 text-gold border border-gold/40 shadow-sm shadow-gold/5'
+                    : 'text-white/60 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <Scissors className="w-3.5 h-3.5" />
+                <span>Serviços</span>
+                {selectedServicesCount > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.2 bg-gold text-carbon font-extrabold rounded-full">
+                    {selectedServicesCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveCategoryTab('products')}
+                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  activeCategoryTab === 'products'
+                    ? 'bg-gold/20 text-gold border border-gold/40 shadow-sm shadow-gold/5'
+                    : 'text-white/60 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>Produtos</span>
+                {selectedProductsCount > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.2 bg-gold text-carbon font-extrabold rounded-full">
+                    {selectedProductsCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Conteúdo da Aba: Serviços */}
+            {activeCategoryTab === 'services' ? (
+              <div className="grid grid-cols-2 gap-2 max-h-[28vh] overflow-y-auto pr-1 custom-scrollbar">
+                {sortedServicesList.length === 0 ? (
+                  <div className="col-span-2 py-6 text-center text-xs text-white/40 bg-white/5 rounded-xl border border-white/10">
+                    Nenhum serviço disponível no momento.
+                  </div>
+                ) : (
+                  sortedServicesList.map(s => {
+                    const isSelected = parsedSelected.some(ps => ps.name.trim().toLowerCase() === s.name.trim().toLowerCase());
+                    const regPrice = parsePrice(s.price);
+                    const promoPrice = parsePrice(s.promoPrice);
+                    const hasPromo = promoPrice > 0 && promoPrice < regPrice;
+
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => handleToggleService(s.name)}
+                        className={`p-3 rounded-xl border text-left transition-all relative overflow-hidden group ${
+                          isSelected 
+                            ? 'bg-gold/15 border-gold shadow-md shadow-gold/10 ring-1 ring-gold/40' 
+                            : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20'
+                        }`}
+                      >
+                        <div className="flex justify-between items-start gap-1">
+                          <span className={`font-bold text-sm leading-snug ${isSelected ? 'text-gold' : 'text-white'}`}>
+                            {s.name}
+                          </span>
+                          {isSelected && (
+                            <CheckCircle2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                          )}
+                        </div>
+                        <div className="mt-1 flex items-baseline gap-1.5">
+                          {hasPromo ? (
+                            <>
+                              <span className="text-xs font-bold text-gold font-mono">
+                                R$ {promoPrice.toFixed(2)}
+                              </span>
+                              <span className="text-[10px] text-white/40 line-through font-mono">
+                                R$ {regPrice.toFixed(2)}
+                              </span>
+                            </>
+                          ) : (
+                            <span className={`text-xs font-semibold font-mono ${isSelected ? 'text-gold/90' : 'text-white/60'}`}>
+                              R$ {regPrice.toFixed(2)}
+                            </span>
+                          )}
+                          {s.duration > 0 && (
+                            <span className="text-[10px] text-white/30 ml-auto">{s.duration} min</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              /* Conteúdo da Aba: Produtos */
+              <div className="grid grid-cols-2 gap-2 max-h-[28vh] overflow-y-auto pr-1 custom-scrollbar">
+                {sortedProductsList.length === 0 ? (
+                  <div className="col-span-2 py-6 text-center text-xs text-white/40 bg-white/5 rounded-xl border border-white/10">
+                    Nenhum produto cadastrado no momento.
+                  </div>
+                ) : (
+                  sortedProductsList.map(p => {
+                    const quantity = getProductQuantity(p.name);
+                    const isSelected = quantity > 0;
+                    const regPrice = parsePrice(p.price);
+                    const promoPrice = parsePrice(p.promoPrice);
+                    const hasPromo = promoPrice > 0 && promoPrice < regPrice;
+                    const finalUnitPrice = hasPromo ? promoPrice : regPrice;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className={`p-3 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-2 ${
+                          isSelected 
+                            ? 'bg-gold/15 border-gold shadow-md shadow-gold/10 ring-1 ring-gold/40' 
+                            : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex justify-between items-start gap-1">
+                            <span className={`font-bold text-sm leading-snug ${isSelected ? 'text-gold' : 'text-white'}`}>
+                              {p.name}
+                            </span>
+                            {isSelected && (
+                              <CheckCircle2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                            )}
+                          </div>
+                          <div className="mt-1 flex items-baseline gap-1.5">
+                            {hasPromo ? (
+                              <>
+                                <span className="text-xs font-bold text-gold font-mono">
+                                  R$ {promoPrice.toFixed(2)}
+                                </span>
+                                <span className="text-[10px] text-white/40 line-through font-mono">
+                                  R$ {regPrice.toFixed(2)}
+                                </span>
+                              </>
+                            ) : (
+                              <span className={`text-xs font-semibold font-mono ${isSelected ? 'text-gold/90' : 'text-white/60'}`}>
+                                R$ {regPrice.toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Controles de Quantidade (+ e -) */}
+                        <div className="pt-1 border-t border-white/10 flex items-center justify-between">
+                          {isSelected ? (
+                            <div className="w-full flex items-center justify-between gap-1">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleUpdateProductQuantity(p.name, -1);
+                                }}
+                                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold text-xs transition-colors shrink-0"
+                                title="Diminuir quantidade"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <div className="text-center font-mono font-bold text-xs text-gold">
+                                <span>{quantity}x</span>
+                                <span className="block text-[9px] text-white/50">
+                                  R$ {(finalUnitPrice * quantity).toFixed(2)}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleUpdateProductQuantity(p.name, 1);
+                                }}
+                                className="w-7 h-7 rounded-lg bg-gold hover:bg-gold-light text-carbon flex items-center justify-center font-bold text-xs transition-colors shrink-0"
+                                title="Aumentar quantidade"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleUpdateProductQuantity(p.name, 1)}
+                              className="w-full py-1.5 px-2 rounded-lg bg-white/10 hover:bg-gold/20 hover:text-gold hover:border-gold/30 border border-transparent text-white/70 text-xs font-bold transition-all flex items-center justify-center gap-1"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Adicionar</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Valor Previsto dos Serviços */}
+          {/* Valor Previsto dos Serviços e Produtos */}
           <div className="bg-white/5 border border-white/10 rounded-2xl p-4 mt-2">
             <div className="flex justify-between items-center">
               <div>
@@ -280,9 +535,9 @@ export function JoinQueueModal({
                   Valor Previsto
                 </span>
                 <span className="text-xs text-white/50">
-                  {formData.serviceIds.length === 0 
-                    ? 'Nenhum serviço selecionado' 
-                    : `${formData.serviceIds.length} ${formData.serviceIds.length === 1 ? 'serviço selecionado' : 'serviços selecionados'}`}
+                  {parsedSelected.length === 0 
+                    ? 'Nenhum item selecionado' 
+                    : `${parsedSelected.length} ${parsedSelected.length === 1 ? 'item selecionado' : 'itens selecionados'}`}
                 </span>
               </div>
               <div className="text-right">
@@ -297,16 +552,20 @@ export function JoinQueueModal({
               </div>
             </div>
 
-            {formData.serviceIds.length > 0 && (
+            {parsedSelected.length > 0 && (
               <div className="mt-3 pt-2.5 border-t border-white/5 space-y-1.5">
-                {formData.serviceIds.map(sName => {
-                  const s = services.find(x => x.name.trim().toLowerCase() === sName.trim().toLowerCase() || x.id === sName);
+                {parsedSelected.map(ps => {
+                  const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
                   if (!s) return null;
-                  const price = getServicePrice(s);
+                  const unitPrice = getServicePrice(s);
+                  const lineTotal = unitPrice * ps.quantity;
                   return (
-                    <div key={sName} className="flex justify-between items-center text-xs">
-                      <span className="text-white/70 truncate pr-2">• {s.name}</span>
-                      <span className="font-mono text-white/90 font-medium shrink-0">R$ {price.toFixed(2)}</span>
+                    <div key={ps.name} className="flex justify-between items-center text-xs">
+                      <span className="text-white/70 truncate pr-2">
+                        • {ps.quantity > 1 ? `${ps.quantity}x ` : ''}{s.name}
+                        {s.isProduct && <span className="ml-1 text-[9px] text-white/40 font-mono">(produto)</span>}
+                      </span>
+                      <span className="font-mono text-white/90 font-medium shrink-0">R$ {lineTotal.toFixed(2)}</span>
                     </div>
                   );
                 })}

@@ -14,7 +14,13 @@ export function useServices() {
         id: doc.id,
         ...doc.data()
       })) as Service[];
-      setServices(servicesData);
+      const sorted = [...servicesData].sort((a, b) => {
+        const orderA = typeof a.order === 'number' ? a.order : 999999;
+        const orderB = typeof b.order === 'number' ? b.order : 999999;
+        if (orderA !== orderB) return orderA - orderB;
+        return a.name.localeCompare(b.name);
+      });
+      setServices(sorted);
       setLoading(false);
     }, (err) => { if(err.code !== "permission-denied") console.error(err); setLoading(false); });
 

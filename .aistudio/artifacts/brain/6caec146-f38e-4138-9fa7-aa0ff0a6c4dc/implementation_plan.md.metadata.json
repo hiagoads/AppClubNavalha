@@ -1,6 +1,6 @@
 {
-  "summary":  "Plano de implementação concluído com sucesso. Todos os itens de cancelamento, devolução para a fila, estorno de pontos/XP/patente/ranking semanal e revogação de prêmios não resgatados foram implementados e validados na compilação.",
-  "updatedAt":  "2026-10-29T02:30:32.904572067Z",
-  "requestFeedback":  true,
-  "userFacing":  true
+  "summary": "Plano de implementação para sincronizar a ordenação personalizada e a separação em abas (Serviços e Produtos) no pop-up de entrada na fila do cliente e no modal de adição manual do administrador.",
+  "updatedAt": "2026-11-05T16:43:42.870788070Z",
+  "requestFeedback": true,
+  "userFacing": true
 }

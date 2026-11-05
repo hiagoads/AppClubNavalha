@@ -119,11 +119,15 @@ export default function ClientPanel() {
   const getAvailableSlots = () => {
     if (!queueIntervals) return [];
     let reqDuration = 0;
-    if (formData.serviceIds.length) {
-      formData.serviceIds.forEach(sName => {
-        const s = services.find(x => x.name.trim().toLowerCase() === sName.trim().toLowerCase() || x.id === sName);
-        reqDuration += (s && s.duration !== undefined) ? s.duration : 30;
+    const parsed = parseServiceString(formData.serviceIds);
+    if (parsed.length) {
+      parsed.forEach(ps => {
+        const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
+        if (s && !s.isProduct) {
+          reqDuration += (s.duration !== undefined ? s.duration : 30) * ps.quantity;
+        }
       });
+      if (reqDuration === 0) reqDuration = 30;
     } else {
       reqDuration = 30;
     }
@@ -191,11 +195,20 @@ export default function ClientPanel() {
         ...doc.data()
       })) as Service[];
       
-      const activeServices = servicesData.filter(s => s.isActive !== false && !s.isProduct);
-      setServices(activeServices);
+      const activeItems = servicesData
+        .filter(s => s.isActive !== false)
+        .sort((a, b) => {
+          const orderA = typeof a.order === 'number' ? a.order : 999999;
+          const orderB = typeof b.order === 'number' ? b.order : 999999;
+          if (orderA !== orderB) return orderA - orderB;
+          return a.name.localeCompare(b.name);
+        });
+
+      setServices(activeItems);
       
-      if (activeServices.length > 0 && formData.serviceIds.length === 0) {
-        setFormData(prev => ({ ...prev, serviceIds: [activeServices[0].name] }));
+      const firstService = activeItems.find(s => !s.isProduct);
+      if (firstService && formData.serviceIds.length === 0) {
+        setFormData(prev => ({ ...prev, serviceIds: [firstService.name] }));
       }
     });
     return () => unsubscribe();
@@ -244,11 +257,12 @@ export default function ClientPanel() {
         toast.error('Por favor, informe o horário do agendamento.');
         return;
       }
-      let expectedPrice = formType === 'scheduled' ? schedulingFee : 0;
-      formData.serviceIds.forEach(sName => {
-        const s = services.find(x => x.name.trim().toLowerCase() === sName.trim().toLowerCase() || x.id === sName);
+      let expectedPrice = formType === 'scheduled' ? Number(schedulingFee || 0) : 0;
+      const parsedItems = parseServiceString(formData.serviceIds);
+      parsedItems.forEach(ps => {
+        const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
         if (s) {
-          expectedPrice += getServicePrice(s);
+          expectedPrice += getServicePrice(s) * ps.quantity;
         }
       });
 
@@ -258,10 +272,12 @@ export default function ClientPanel() {
         finalBarberId = activeBarbers[0].id;
       }
 
+      const formattedServices = stringifyServices(parsedItems);
+
       const docRef = await addDoc(collection(db, 'bookings'), {
         clientName: formData.name,
         clientWhatsapp: parsePhone(formData.whatsapp),
-        serviceId: formData.serviceIds.join(', '),
+        serviceId: formattedServices,
         expectedPrice: expectedPrice,
         barberId: finalBarberId,
         type: isScheduled ? BookingType.SCHEDULED : BookingType.WALK_IN,
@@ -281,7 +297,7 @@ export default function ClientPanel() {
       if (isScheduled) {
         setReceipt({
           clientName: formData.name,
-          services: formData.serviceIds.join(', '),
+          services: formattedServices,
           total: expectedPrice,
           fee: schedulingFee,
           date: formData.scheduledDate.split('-').reverse().join('/'),
