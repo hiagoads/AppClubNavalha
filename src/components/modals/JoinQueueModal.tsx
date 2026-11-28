@@ -1,16 +1,22 @@
 import React, { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { X, User, Phone, CheckCircle2, Scissors, Box, Plus, Minus } from 'lucide-react';
-import { Service, ClientDependent } from '../../types';
-import { formatPhone, parsePhone, parsePrice, parseServiceString } from '../../utils';
+import { X, User, Phone, CheckCircle2, Scissors, Box, Plus, Minus, Gamepad2, Clock, Award, Coins, DollarSign, Tv, Sparkles } from 'lucide-react';
+import { Service, ClientDependent, VipStation, ClientProfile } from '../../types';
+import { formatPhone, parsePhone, parsePrice, parseServiceString, getVipStationPricing, getVipStationAvailableHours, formatVipStationPriceSummary } from '../../utils';
+import { SchedulingMode } from '../../hooks/useSettings';
 
 export interface FormData {
   name: string;
   whatsapp: string;
   serviceIds: string[];
+  barberId?: string;
   scheduledTime: string;
+  scheduledDate?: string;
   dependentId?: string;
   dependentName?: string;
+  vipStationId?: string;
+  vipDurationHours?: number;
+  vipPaymentMethod?: 'cash' | 'vip_bonus' | 'points';
 }
 
 interface JoinQueueModalProps {
@@ -25,6 +31,12 @@ interface JoinQueueModalProps {
   schedulingFee: number;
   dependents?: ClientDependent[];
   parentName?: string;
+  schedulingMode?: SchedulingMode;
+  vipHourlyRate?: number;
+  vipHourlyPointsCost?: number;
+  vipStations?: VipStation[];
+  availableSlots?: string[];
+  clientProfile?: ClientProfile | null;
 }
 
 export function JoinQueueModal({
@@ -38,9 +50,18 @@ export function JoinQueueModal({
   onSubmit,
   schedulingFee,
   dependents,
-  parentName
+  parentName,
+  schedulingMode = 'normal',
+  vipHourlyRate = 15,
+  vipHourlyPointsCost = 1500,
+  vipStations = [],
+  availableSlots = [],
+  clientProfile = null
 }: JoinQueueModalProps) {
   const [activeCategoryTab, setActiveCategoryTab] = useState<'services' | 'products'>('services');
+
+  const isScheduled = formType === 'scheduled';
+  const isVipOnlySchedule = isScheduled && schedulingMode === 'vip_only';
 
   const getServicePrice = (s: Service) => {
     if (!s) return 0;
@@ -48,6 +69,46 @@ export function JoinQueueModal({
     const reg = parsePrice(s.price);
     return promo > 0 ? promo : reg;
   };
+
+  // Cálculo de bônus de horas VIP disponíveis na conta do cliente logado
+  const { hasUnlimitedVip, availableVipHours } = useMemo(() => {
+    if (!clientProfile?.bonuses) return { hasUnlimitedVip: false, availableVipHours: 0 };
+    const nowMs = Date.now();
+    let unlimited = false;
+    let hours = 0;
+    clientProfile.bonuses.forEach(b => {
+      if (b.expiresAt && new Date(b.expiresAt).getTime() <= nowMs) return;
+      if (b.type === 'unlimited_vip' && !b.isRedeemed) {
+        unlimited = true;
+      } else if (b.type === 'vip_hours') {
+        const rem = Math.max(0, (b.totalHours || 0) - (b.usedHours || 0));
+        if (rem > 0 && !b.isRedeemed) {
+          hours += rem;
+        }
+      }
+    });
+    return { hasUnlimitedVip: unlimited, availableVipHours: Math.round(hours * 10) / 10 };
+  }, [clientProfile?.bonuses]);
+
+  const vipDuration = formData.vipDurationHours || 1;
+  const vipPayment = formData.vipPaymentMethod || 'cash';
+  const selectedVipStation = useMemo(() => {
+    if (!formData.vipStationId || formData.vipStationId === 'any') return null;
+    return vipStations.find(st => st.id === formData.vipStationId) || null;
+  }, [formData.vipStationId, vipStations]);
+
+  const stationPricing = useMemo(() => {
+    return getVipStationPricing(selectedVipStation, vipDuration, vipHourlyRate, vipHourlyPointsCost);
+  }, [selectedVipStation, vipDuration, vipHourlyRate, vipHourlyPointsCost]);
+
+  const availableHoursForStation = useMemo(() => {
+    return getVipStationAvailableHours(selectedVipStation);
+  }, [selectedVipStation]);
+
+  const canUseVipBonus = hasUnlimitedVip || availableVipHours >= vipDuration;
+  const requiredVipPoints = stationPricing.pointsCost;
+  const clientPoints = clientProfile?.points || 0;
+  const canUsePoints = !!clientProfile && clientPoints >= requiredVipPoints && requiredVipPoints > 0;
 
   // Separação de Serviços e Produtos respeitando estritamente a ordem configurada pelo administrador
   const sortedServicesList = useMemo(() => {
@@ -135,7 +196,7 @@ export function JoinQueueModal({
   };
 
   // Cálculo detalhado dos valores
-  const { servicesTotal, productsTotal, totalExpectedPrice } = useMemo(() => {
+  const { servicesTotal, productsTotal, vipCashTotal, totalExpectedPrice } = useMemo(() => {
     let sSum = 0;
     let pSum = 0;
     parsedSelected.forEach(ps => {
@@ -144,23 +205,26 @@ export function JoinQueueModal({
         const itemPrice = getServicePrice(s) * ps.quantity;
         if (s.isProduct) {
           pSum += itemPrice;
-        } else {
+        } else if (!isVipOnlySchedule) {
           sSum += itemPrice;
         }
       }
     });
-    const isScheduled = formType === 'scheduled';
     const fee = isScheduled ? Number(schedulingFee || 0) : 0;
+    const vipCash = isVipOnlySchedule
+      ? (vipPayment === 'cash' ? stationPricing.cashPrice : 0)
+      : 0;
     return {
       servicesTotal: sSum,
       productsTotal: pSum,
-      totalExpectedPrice: sSum + pSum + fee
+      vipCashTotal: vipCash,
+      totalExpectedPrice: sSum + pSum + vipCash + fee
     };
-  }, [parsedSelected, services, formType, schedulingFee]);
+  }, [parsedSelected, services, isScheduled, isVipOnlySchedule, schedulingFee, vipPayment, stationPricing.cashPrice]);
 
   if (!isOpen) return null;
 
-  const isScheduled = formType === 'scheduled';
+  const activeVipStations = vipStations.filter(st => st.status !== 'maintenance');
 
   return (
     <motion.div 
@@ -177,10 +241,23 @@ export function JoinQueueModal({
       >
         <div className="flex justify-between items-start mb-5">
           <div>
-            <h2 className="text-2xl font-display font-bold gold-text-gradient">
-              {formType === 'scheduled' ? 'Agendar' : 'Entrar na Fila'}
+            <h2 className="text-2xl font-display font-bold gold-text-gradient flex items-center gap-2">
+              {isVipOnlySchedule ? (
+                <>
+                  <Gamepad2 className="w-6 h-6 text-gold shrink-0" />
+                  <span>Agendar Sala VIP</span>
+                </>
+              ) : formType === 'scheduled' ? (
+                'Agendar Horário'
+              ) : (
+                'Entrar na Fila'
+              )}
             </h2>
-            <p className="text-white/40 text-sm">Preencha seus dados para entrar.</p>
+            <p className="text-white/40 text-sm">
+              {isVipOnlySchedule
+                ? 'Reserve seu horário nos consoles da Sala VIP.'
+                : 'Preencha seus dados para entrar.'}
+            </p>
           </div>
           <button 
             onClick={onClose} 
@@ -195,7 +272,7 @@ export function JoinQueueModal({
           {dependents && dependents.length > 0 && (
             <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5 space-y-2">
               <label className="block text-[10px] uppercase tracking-widest text-gold font-bold">
-                Quem vai cortar?
+                {isVipOnlySchedule ? 'Quem vai jogar?' : 'Quem vai cortar?'}
               </label>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -248,7 +325,7 @@ export function JoinQueueModal({
               </div>
               {formData.dependentId && (
                 <p className="text-[10px] text-purple-300/80 pt-0.5">
-                  Corte para dependente. O WhatsApp abaixo é usado para avisos ao responsável.
+                  Reserva para dependente. O WhatsApp abaixo é usado para avisos ao responsável.
                 </p>
               )}
             </div>
@@ -290,252 +367,573 @@ export function JoinQueueModal({
             <button
               type="button"
               onClick={() => setFormType('walk-in')}
-              className={`flex-1 py-2.5 rounded-xl border text-sm font-bold transition-all ${formType === 'walk-in' ? 'bg-gold/20 border-gold/50 text-gold' : 'bg-white/5 border-white/10 text-white/40 hover:text-white'}`}
+              className={`flex-1 py-2.5 px-2 rounded-xl border text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${
+                formType === 'walk-in'
+                  ? 'bg-gold/20 border-gold/50 text-gold'
+                  : 'bg-white/5 border-white/10 text-white/40 hover:text-white'
+              }`}
             >
-              Presencial
+              <Scissors className="w-3.5 h-3.5 shrink-0" />
+              <span>{schedulingMode === 'vip_only' ? 'Fila de Corte (Presencial)' : 'Presencial'}</span>
             </button>
             <button
               type="button"
               onClick={() => setFormType('scheduled')}
-              className={`flex-1 py-2.5 rounded-xl border text-sm font-bold transition-all ${formType === 'scheduled' ? 'bg-gold/20 border-gold/50 text-gold' : 'bg-white/5 border-white/10 text-white/40 hover:text-white'}`}
+              className={`flex-1 py-2.5 px-2 rounded-xl border text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${
+                formType === 'scheduled'
+                  ? 'bg-gold/20 border-gold/50 text-gold'
+                  : 'bg-white/5 border-white/10 text-white/40 hover:text-white'
+              }`}
             >
-              Agendado
+              {schedulingMode === 'vip_only' ? (
+                <>
+                  <Gamepad2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Agendar Sala VIP</span>
+                </>
+              ) : (
+                <span>Agendado</span>
+              )}
             </button>
           </div>
 
-          {formType === 'scheduled' && (
-            <div>
-              <label className="block text-[10px] uppercase tracking-widest text-white/50 mb-1.5 font-bold text-gold">Horário do Agendamento (R$ {schedulingFee.toFixed(2)} Taxa)</label>
-              <input 
-                required
-                value={formData.scheduledTime}
-                onChange={(e) => setFormData({...formData, scheduledTime: e.target.value})}
-                type="time" 
-                className="w-full bg-gold/10 border border-gold/30 rounded-xl py-2.5 px-4 focus:outline-none focus:border-gold text-sm text-gold font-bold"
-              />
-              <p className="text-[10px] text-white/40 mt-2">A taxa de agendamento é somada ao valor final dos serviços.</p>
-            </div>
-          )}
+          {/* MODO AGENDAMENTO SALA VIP */}
+          {isVipOnlySchedule ? (
+            <div className="space-y-4">
+              <div className="p-3 rounded-xl bg-gold/10 border border-gold/30 flex items-start gap-2.5">
+                <Gamepad2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                <p className="text-[11px] text-white/80 leading-relaxed">
+                  Os horários de agendamento estão dedicados aos <strong className="text-gold">consoles da Sala VIP</strong>. Para cortar o cabelo, utilize a opção <strong className="text-white">Fila de Corte (Presencial)</strong>.
+                </p>
+              </div>
 
-          {/* Seletor de Abas Superiores: Serviços vs Produtos */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[10px] uppercase tracking-widest text-white/50 font-bold">
-                Escolha o que deseja
-              </label>
-              <span className="text-[10px] text-white/40">
-                {selectedServicesCount} serviço(s) • {selectedProductsCount} produto(s)
-              </span>
-            </div>
-
-            <div className="flex p-1 bg-black/40 rounded-2xl border border-white/10 mb-3">
-              <button
-                type="button"
-                onClick={() => setActiveCategoryTab('services')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                  activeCategoryTab === 'services'
-                    ? 'bg-gold/20 text-gold border border-gold/40 shadow-sm shadow-gold/5'
-                    : 'text-white/60 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Scissors className="w-3.5 h-3.5" />
-                <span>Serviços</span>
-                {selectedServicesCount > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.2 bg-gold text-carbon font-extrabold rounded-full">
-                    {selectedServicesCount}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveCategoryTab('products')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-                  activeCategoryTab === 'products'
-                    ? 'bg-gold/20 text-gold border border-gold/40 shadow-sm shadow-gold/5'
-                    : 'text-white/60 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <Box className="w-3.5 h-3.5" />
-                <span>Produtos</span>
-                {selectedProductsCount > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.2 bg-gold text-carbon font-extrabold rounded-full">
-                    {selectedProductsCount}
-                  </span>
-                )}
-              </button>
-            </div>
-
-            {/* Conteúdo da Aba: Serviços */}
-            {activeCategoryTab === 'services' ? (
-              <div className="grid grid-cols-2 gap-2 max-h-[28vh] overflow-y-auto pr-1 custom-scrollbar">
-                {sortedServicesList.length === 0 ? (
-                  <div className="col-span-2 py-6 text-center text-xs text-white/40 bg-white/5 rounded-xl border border-white/10">
-                    Nenhum serviço disponível no momento.
+              {/* Seleção de Horário */}
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest mb-1.5 font-bold text-gold">
+                  Horário na Sala VIP {Number(schedulingFee) > 0 ? `(+ R$ ${Number(schedulingFee).toFixed(2)} Taxa)` : ''}
+                </label>
+                {availableSlots.length > 0 ? (
+                  <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1 bg-black/30 rounded-xl border border-white/10 custom-scrollbar">
+                    {availableSlots.map(slot => {
+                      const isSel = formData.scheduledTime === slot;
+                      return (
+                        <button
+                          key={slot}
+                          type="button"
+                          onClick={() => setFormData(prev => ({ ...prev, scheduledTime: slot }))}
+                          className={`py-2 px-1 rounded-lg text-xs font-mono font-bold border transition-all ${
+                            isSel
+                              ? 'bg-gold text-carbon border-gold shadow-sm'
+                              : 'bg-white/5 text-white/70 border-white/10 hover:border-gold/40 hover:text-white'
+                          }`}
+                        >
+                          {slot}
+                        </button>
+                      );
+                    })}
                   </div>
                 ) : (
-                  sortedServicesList.map(s => {
-                    const isSelected = parsedSelected.some(ps => ps.name.trim().toLowerCase() === s.name.trim().toLowerCase());
-                    const regPrice = parsePrice(s.price);
-                    const promoPrice = parsePrice(s.promoPrice);
-                    const hasPromo = promoPrice > 0 && promoPrice < regPrice;
+                  <input 
+                    required
+                    value={formData.scheduledTime}
+                    onChange={(e) => setFormData({...formData, scheduledTime: e.target.value})}
+                    type="time" 
+                    className="w-full bg-gold/10 border border-gold/30 rounded-xl py-2.5 px-4 focus:outline-none focus:border-gold text-sm text-gold font-bold"
+                  />
+                )}
+              </div>
 
+              {/* Seleção do Console / Estação */}
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest text-white/50 mb-1.5 font-bold">
+                  Escolha o Console / Estação
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFormData(prev => ({ ...prev, vipStationId: 'any' }))}
+                    className={`p-2.5 rounded-xl border text-left transition-all flex items-start gap-2 ${
+                      !formData.vipStationId || formData.vipStationId === 'any'
+                        ? 'bg-gold/20 border-gold text-gold shadow-sm'
+                        : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
+                    }`}
+                  >
+                    <Tv className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <span className="block text-xs font-bold truncate">Qualquer Console</span>
+                      <span className="block text-[10px] opacity-60 truncate">Primeiro livre</span>
+                      <span className="block text-[10px] font-mono font-bold text-gold/90 mt-0.5 truncate">
+                        R$ {Number(vipHourlyRate).toFixed(2)}/h
+                      </span>
+                    </div>
+                  </button>
+                  {activeVipStations.map(st => {
+                    const isSel = formData.vipStationId === st.id;
+                    const priceSummary = formatVipStationPriceSummary(st, vipHourlyRate);
                     return (
                       <button
-                        key={s.id}
+                        key={st.id}
                         type="button"
-                        onClick={() => handleToggleService(s.name)}
-                        className={`p-3 rounded-xl border text-left transition-all relative overflow-hidden group ${
-                          isSelected 
-                            ? 'bg-gold/15 border-gold shadow-md shadow-gold/10 ring-1 ring-gold/40' 
-                            : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20'
+                        onClick={() => setFormData(prev => ({ ...prev, vipStationId: st.id }))}
+                        className={`p-2.5 rounded-xl border text-left transition-all flex items-start gap-2 ${
+                          isSel
+                            ? 'bg-gold/20 border-gold text-gold shadow-sm'
+                            : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
                         }`}
                       >
-                        <div className="flex justify-between items-start gap-1">
-                          <span className={`font-bold text-sm leading-snug ${isSelected ? 'text-gold' : 'text-white'}`}>
-                            {s.name}
+                        <Gamepad2 className="w-4 h-4 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <span className="block text-xs font-bold truncate">{st.name}</span>
+                          <span className="block text-[10px] opacity-60 truncate">{st.consoleModel}</span>
+                          <span className={`block text-[10px] font-mono font-bold mt-0.5 truncate ${
+                            st.pricingMode === 'custom' ? 'text-gold' : 'opacity-75'
+                          }`} title={priceSummary}>
+                            {priceSummary}
                           </span>
-                          {isSelected && (
-                            <CheckCircle2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
-                          )}
-                        </div>
-                        <div className="mt-1 flex items-baseline gap-1.5">
-                          {hasPromo ? (
-                            <>
-                              <span className="text-xs font-bold text-gold font-mono">
-                                R$ {promoPrice.toFixed(2)}
-                              </span>
-                              <span className="text-[10px] text-white/40 line-through font-mono">
-                                R$ {regPrice.toFixed(2)}
-                              </span>
-                            </>
-                          ) : (
-                            <span className={`text-xs font-semibold font-mono ${isSelected ? 'text-gold/90' : 'text-white/60'}`}>
-                              R$ {regPrice.toFixed(2)}
-                            </span>
-                          )}
-                          {s.duration > 0 && (
-                            <span className="text-[10px] text-white/30 ml-auto">{s.duration} min</span>
-                          )}
                         </div>
                       </button>
                     );
-                  })
-                )}
+                  })}
+                </div>
               </div>
-            ) : (
-              /* Conteúdo da Aba: Produtos */
-              <div className="grid grid-cols-2 gap-2 max-h-[28vh] overflow-y-auto pr-1 custom-scrollbar">
-                {sortedProductsList.length === 0 ? (
-                  <div className="col-span-2 py-6 text-center text-xs text-white/40 bg-white/5 rounded-xl border border-white/10">
-                    Nenhum produto cadastrado no momento.
-                  </div>
-                ) : (
-                  sortedProductsList.map(p => {
-                    const quantity = getProductQuantity(p.name);
-                    const isSelected = quantity > 0;
-                    const regPrice = parsePrice(p.price);
-                    const promoPrice = parsePrice(p.promoPrice);
-                    const hasPromo = promoPrice > 0 && promoPrice < regPrice;
-                    const finalUnitPrice = hasPromo ? promoPrice : regPrice;
 
+              {/* Duração da Sessão */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[10px] uppercase tracking-widest text-white/50 font-bold">
+                    Tempo de Jogo
+                  </label>
+                  {selectedVipStation?.pricingMode === 'custom' && (
+                    <span className="text-[10px] text-gold font-bold flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" /> Tabela exclusiva: {selectedVipStation.name}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {availableHoursForStation.map(hrs => {
+                    const isSel = vipDuration === hrs;
+                    const hrsPricing = getVipStationPricing(selectedVipStation, hrs, vipHourlyRate, vipHourlyPointsCost);
                     return (
-                      <div
-                        key={p.id}
-                        className={`p-3 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-2 ${
-                          isSelected 
-                            ? 'bg-gold/15 border-gold shadow-md shadow-gold/10 ring-1 ring-gold/40' 
-                            : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20'
+                      <button
+                        key={hrs}
+                        type="button"
+                        onClick={() => {
+                          setFormData(prev => {
+                            const nextMethod =
+                              prev.vipPaymentMethod === 'vip_bonus' && !hasUnlimitedVip && availableVipHours < hrs
+                                ? 'cash'
+                                : prev.vipPaymentMethod === 'points' && clientPoints < hrsPricing.pointsCost
+                                ? 'cash'
+                                : prev.vipPaymentMethod || 'cash';
+                            return { ...prev, vipDurationHours: hrs, vipPaymentMethod: nextMethod };
+                          });
+                        }}
+                        className={`py-2 px-2 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center relative ${
+                          isSel
+                            ? 'bg-gold/20 border-gold text-gold shadow-sm'
+                            : 'bg-white/5 border-white/10 text-white/60 hover:text-white'
                         }`}
                       >
-                        <div>
-                          <div className="flex justify-between items-start gap-1">
-                            <span className={`font-bold text-sm leading-snug ${isSelected ? 'text-gold' : 'text-white'}`}>
-                              {p.name}
-                            </span>
-                            {isSelected && (
-                              <CheckCircle2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
-                            )}
-                          </div>
-                          <div className="mt-1 flex items-baseline gap-1.5">
-                            {hasPromo ? (
-                              <>
-                                <span className="text-xs font-bold text-gold font-mono">
-                                  R$ {promoPrice.toFixed(2)}
-                                </span>
-                                <span className="text-[10px] text-white/40 line-through font-mono">
+                        <div className="flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>{hrs} {hrs === 1 ? 'Hora' : 'Horas'}</span>
+                        </div>
+                        <span className="text-[10px] font-mono font-bold opacity-85 mt-0.5">
+                          R$ {hrsPricing.cashPrice.toFixed(2)}
+                        </span>
+                        {hrsPricing.isPackagePromo && (
+                          <span className="text-[8px] uppercase font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.2 rounded-full mt-0.5">
+                            Pacote
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Forma de Acesso / Pagamento */}
+              <div>
+                <label className="block text-[10px] uppercase tracking-widest text-white/50 mb-1.5 font-bold">
+                  Como deseja acessar?
+                </label>
+                <div className="space-y-2">
+                  {/* Opção 1: Pagamento por hora no local */}
+                  <button
+                    type="button"
+                    onClick={() => setFormData(prev => ({ ...prev, vipPaymentMethod: 'cash' }))}
+                    className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                      vipPayment === 'cash'
+                        ? 'bg-gold/15 border-gold text-white ring-1 ring-gold/40'
+                        : 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        vipPayment === 'cash' ? 'bg-gold text-carbon' : 'bg-white/10 text-white/60'
+                      }`}>
+                        <DollarSign className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold text-white">Pagar pela Hora no Local</span>
+                        <span className="block text-[10px] text-white/50 truncate">
+                          {stationPricing.isCustom
+                            ? `${selectedVipStation?.name}: ${vipDuration}h por R$ ${stationPricing.cashPrice.toFixed(2)}`
+                            : `Valor padrão • R$ ${Number(vipHourlyRate).toFixed(2)} por hora`}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-xs text-gold shrink-0">
+                      R$ {stationPricing.cashPrice.toFixed(2)}
+                    </span>
+                  </button>
+
+                  {/* Opção 2: Usar Pontos do Clube */}
+                  <button
+                    type="button"
+                    disabled={!canUsePoints}
+                    onClick={() => {
+                      if (canUsePoints) {
+                        setFormData(prev => ({ ...prev, vipPaymentMethod: 'points' }));
+                      }
+                    }}
+                    className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                      vipPayment === 'points'
+                        ? 'bg-purple-500/20 border-purple-400 text-white ring-1 ring-purple-400/40'
+                        : canUsePoints
+                        ? 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
+                        : 'bg-white/[0.02] border-white/5 text-white/30 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        vipPayment === 'points' ? 'bg-purple-400 text-carbon' : 'bg-white/10 text-purple-300/60'
+                      }`}>
+                        <Coins className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold">Usar Pontos do Clube</span>
+                        <span className="block text-[10px] opacity-70 truncate">
+                          {clientProfile
+                            ? `Seu saldo: ${clientPoints.toLocaleString('pt-BR')} pts`
+                            : 'Faça login no Clube para usar pontos'}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-xs text-purple-300 shrink-0">
+                      {requiredVipPoints.toLocaleString('pt-BR')} pts
+                    </span>
+                  </button>
+
+                  {/* Opção 3: Usar Bônus de Horas VIP */}
+                  <button
+                    type="button"
+                    disabled={!canUseVipBonus}
+                    onClick={() => {
+                      if (canUseVipBonus) {
+                        setFormData(prev => ({ ...prev, vipPaymentMethod: 'vip_bonus' }));
+                      }
+                    }}
+                    className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                      vipPayment === 'vip_bonus'
+                        ? 'bg-emerald-500/20 border-emerald-400 text-white ring-1 ring-emerald-400/40'
+                        : canUseVipBonus
+                        ? 'bg-white/5 border-white/10 text-white/70 hover:bg-white/10'
+                        : 'bg-white/[0.02] border-white/5 text-white/30 cursor-not-allowed'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        vipPayment === 'vip_bonus' ? 'bg-emerald-400 text-carbon' : 'bg-white/10 text-emerald-300/60'
+                      }`}>
+                        <Award className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block text-xs font-bold">Bônus de Horas VIP (Patente / Pódio)</span>
+                        <span className="block text-[10px] opacity-70 truncate">
+                          {hasUnlimitedVip
+                            ? 'Acesso VIP Ilimitado disponível'
+                            : clientProfile
+                            ? `${availableVipHours}h disponíveis na sua conta`
+                            : 'Disponível para clientes com bônus VIP'}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-mono font-bold text-xs text-emerald-400 shrink-0">
+                      GRÁTIS
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {formType === 'scheduled' && (
+                <div>
+                  <label className="block text-[10px] uppercase tracking-widest mb-1.5 font-bold text-gold">
+                    Horário do Agendamento (R$ {schedulingFee.toFixed(2)} Taxa)
+                  </label>
+                  {availableSlots.length > 0 ? (
+                    <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1 bg-black/30 rounded-xl border border-white/10 custom-scrollbar">
+                      {availableSlots.map(slot => {
+                        const isSel = formData.scheduledTime === slot;
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            onClick={() => setFormData(prev => ({ ...prev, scheduledTime: slot }))}
+                            className={`py-2 px-1 rounded-lg text-xs font-mono font-bold border transition-all ${
+                              isSel
+                                ? 'bg-gold text-carbon border-gold shadow-sm'
+                                : 'bg-white/5 text-white/70 border-white/10 hover:border-gold/40 hover:text-white'
+                            }`}
+                          >
+                            {slot}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <input 
+                      required
+                      value={formData.scheduledTime}
+                      onChange={(e) => setFormData({...formData, scheduledTime: e.target.value})}
+                      type="time" 
+                      className="w-full bg-gold/10 border border-gold/30 rounded-xl py-2.5 px-4 focus:outline-none focus:border-gold text-sm text-gold font-bold"
+                    />
+                  )}
+                  <p className="text-[10px] text-white/40 mt-2">A taxa de agendamento é somada ao valor final dos serviços.</p>
+                </div>
+              )}
+
+              {/* Seletor de Abas Superiores: Serviços vs Produtos */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-[10px] uppercase tracking-widest text-white/50 font-bold">
+                    Escolha o que deseja
+                  </label>
+                  <span className="text-[10px] text-white/40">
+                    {selectedServicesCount} serviço(s) • {selectedProductsCount} produto(s)
+                  </span>
+                </div>
+
+                <div className="flex p-1 bg-black/40 rounded-2xl border border-white/10 mb-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveCategoryTab('services')}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                      activeCategoryTab === 'services'
+                        ? 'bg-gold/20 text-gold border border-gold/40 shadow-sm shadow-gold/5'
+                        : 'text-white/60 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <Scissors className="w-3.5 h-3.5" />
+                    <span>Serviços</span>
+                    {selectedServicesCount > 0 && (
+                      <span className="text-[10px] px-1.5 py-0.2 bg-gold text-carbon font-extrabold rounded-full">
+                        {selectedServicesCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveCategoryTab('products')}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                      activeCategoryTab === 'products'
+                        ? 'bg-gold/20 text-gold border border-gold/40 shadow-sm shadow-gold/5'
+                        : 'text-white/60 hover:text-white hover:bg-white/5'
+                    }`}
+                  >
+                    <Box className="w-3.5 h-3.5" />
+                    <span>Produtos</span>
+                    {selectedProductsCount > 0 && (
+                      <span className="text-[10px] px-1.5 py-0.2 bg-gold text-carbon font-extrabold rounded-full">
+                        {selectedProductsCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {/* Conteúdo da Aba: Serviços */}
+                {activeCategoryTab === 'services' ? (
+                  <div className="grid grid-cols-2 gap-2 max-h-[28vh] overflow-y-auto pr-1 custom-scrollbar">
+                    {sortedServicesList.length === 0 ? (
+                      <div className="col-span-2 py-6 text-center text-xs text-white/40 bg-white/5 rounded-xl border border-white/10">
+                        Nenhum serviço disponível no momento.
+                      </div>
+                    ) : (
+                      sortedServicesList.map(s => {
+                        const isSelected = parsedSelected.some(ps => ps.name.trim().toLowerCase() === s.name.trim().toLowerCase());
+                        const regPrice = parsePrice(s.price);
+                        const promoPrice = parsePrice(s.promoPrice);
+                        const hasPromo = promoPrice > 0 && promoPrice < regPrice;
+
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => handleToggleService(s.name)}
+                            className={`p-3 rounded-xl border text-left transition-all relative overflow-hidden group ${
+                              isSelected 
+                                ? 'bg-gold/15 border-gold shadow-md shadow-gold/10 ring-1 ring-gold/40' 
+                                : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20'
+                            }`}
+                          >
+                            <div className="flex justify-between items-start gap-1">
+                              <span className={`font-bold text-sm leading-snug ${isSelected ? 'text-gold' : 'text-white'}`}>
+                                {s.name}
+                              </span>
+                              {isSelected && (
+                                <CheckCircle2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                              )}
+                            </div>
+                            <div className="mt-1 flex items-baseline gap-1.5">
+                              {hasPromo ? (
+                                <>
+                                  <span className="text-xs font-bold text-gold font-mono">
+                                    R$ {promoPrice.toFixed(2)}
+                                  </span>
+                                  <span className="text-[10px] text-white/40 line-through font-mono">
+                                    R$ {regPrice.toFixed(2)}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className={`text-xs font-semibold font-mono ${isSelected ? 'text-gold/90' : 'text-white/60'}`}>
                                   R$ {regPrice.toFixed(2)}
                                 </span>
-                              </>
-                            ) : (
-                              <span className={`text-xs font-semibold font-mono ${isSelected ? 'text-gold/90' : 'text-white/60'}`}>
-                                R$ {regPrice.toFixed(2)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Controles de Quantidade (+ e -) */}
-                        <div className="pt-1 border-t border-white/10 flex items-center justify-between">
-                          {isSelected ? (
-                            <div className="w-full flex items-center justify-between gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleUpdateProductQuantity(p.name, -1);
-                                }}
-                                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold text-xs transition-colors shrink-0"
-                                title="Diminuir quantidade"
-                              >
-                                <Minus className="w-3.5 h-3.5" />
-                              </button>
-                              <div className="text-center font-mono font-bold text-xs text-gold">
-                                <span>{quantity}x</span>
-                                <span className="block text-[9px] text-white/50">
-                                  R$ {(finalUnitPrice * quantity).toFixed(2)}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleUpdateProductQuantity(p.name, 1);
-                                }}
-                                className="w-7 h-7 rounded-lg bg-gold hover:bg-gold-light text-carbon flex items-center justify-center font-bold text-xs transition-colors shrink-0"
-                                title="Aumentar quantidade"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                              </button>
+                              )}
+                              {s.duration > 0 && (
+                                <span className="text-[10px] text-white/30 ml-auto">{s.duration} min</span>
+                              )}
                             </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateProductQuantity(p.name, 1)}
-                              className="w-full py-1.5 px-2 rounded-lg bg-white/10 hover:bg-gold/20 hover:text-gold hover:border-gold/30 border border-transparent text-white/70 text-xs font-bold transition-all flex items-center justify-center gap-1"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>Adicionar</span>
-                            </button>
-                          )}
-                        </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                ) : (
+                  /* Conteúdo da Aba: Produtos */
+                  <div className="grid grid-cols-2 gap-2 max-h-[28vh] overflow-y-auto pr-1 custom-scrollbar">
+                    {sortedProductsList.length === 0 ? (
+                      <div className="col-span-2 py-6 text-center text-xs text-white/40 bg-white/5 rounded-xl border border-white/10">
+                        Nenhum produto cadastrado no momento.
                       </div>
-                    );
-                  })
+                    ) : (
+                      sortedProductsList.map(p => {
+                        const quantity = getProductQuantity(p.name);
+                        const isSelected = quantity > 0;
+                        const regPrice = parsePrice(p.price);
+                        const promoPrice = parsePrice(p.promoPrice);
+                        const hasPromo = promoPrice > 0 && promoPrice < regPrice;
+                        const finalUnitPrice = hasPromo ? promoPrice : regPrice;
+
+                        return (
+                          <div
+                            key={p.id}
+                            className={`p-3 rounded-xl border text-left transition-all relative overflow-hidden flex flex-col justify-between gap-2 ${
+                              isSelected 
+                                ? 'bg-gold/15 border-gold shadow-md shadow-gold/10 ring-1 ring-gold/40' 
+                                : 'bg-white/5 border-white/10 hover:bg-white/10 hover:border-white/20'
+                            }`}
+                          >
+                            <div>
+                              <div className="flex justify-between items-start gap-1">
+                                <span className={`font-bold text-sm leading-snug ${isSelected ? 'text-gold' : 'text-white'}`}>
+                                  {p.name}
+                                </span>
+                                {isSelected && (
+                                  <CheckCircle2 className="w-4 h-4 text-gold shrink-0 mt-0.5" />
+                                )}
+                              </div>
+                              <div className="mt-1 flex items-baseline gap-1.5">
+                                {hasPromo ? (
+                                  <>
+                                    <span className="text-xs font-bold text-gold font-mono">
+                                      R$ {promoPrice.toFixed(2)}
+                                    </span>
+                                    <span className="text-[10px] text-white/40 line-through font-mono">
+                                      R$ {regPrice.toFixed(2)}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className={`text-xs font-semibold font-mono ${isSelected ? 'text-gold/90' : 'text-white/60'}`}>
+                                    R$ {regPrice.toFixed(2)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Controles de Quantidade (+ e -) */}
+                            <div className="pt-1 border-t border-white/10 flex items-center justify-between">
+                              {isSelected ? (
+                                <div className="w-full flex items-center justify-between gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleUpdateProductQuantity(p.name, -1);
+                                    }}
+                                    className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold text-xs transition-colors shrink-0"
+                                    title="Diminuir quantidade"
+                                  >
+                                    <Minus className="w-3.5 h-3.5" />
+                                  </button>
+                                  <div className="text-center font-mono font-bold text-xs text-gold">
+                                    <span>{quantity}x</span>
+                                    <span className="block text-[9px] text-white/50">
+                                      R$ {(finalUnitPrice * quantity).toFixed(2)}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleUpdateProductQuantity(p.name, 1);
+                                    }}
+                                    className="w-7 h-7 rounded-lg bg-gold hover:bg-gold-light text-carbon flex items-center justify-center font-bold text-xs transition-colors shrink-0"
+                                    title="Aumentar quantidade"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateProductQuantity(p.name, 1)}
+                                  className="w-full py-1.5 px-2 rounded-lg bg-white/10 hover:bg-gold/20 hover:text-gold hover:border-gold/30 border border-transparent text-white/70 text-xs font-bold transition-all flex items-center justify-center gap-1"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>Adicionar</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
+            </>
+          )}
 
-          {/* Valor Previsto dos Serviços e Produtos */}
+          {/* Valor Previsto */}
           <div className="bg-white/5 border border-white/10 rounded-2xl p-4 mt-2">
             <div className="flex justify-between items-center">
               <div>
                 <span className="text-[10px] uppercase tracking-widest text-white/50 font-bold block">
-                  Valor Previsto
+                  {isVipOnlySchedule ? 'Resumo da Reserva VIP' : 'Valor Previsto'}
                 </span>
                 <span className="text-xs text-white/50">
-                  {parsedSelected.length === 0 
+                  {isVipOnlySchedule
+                    ? `${vipDuration}h de Sala VIP (${
+                        vipPayment === 'vip_bonus'
+                          ? 'Bônus VIP'
+                          : vipPayment === 'points'
+                          ? `${requiredVipPoints.toLocaleString('pt-BR')} pts`
+                          : `R$ ${vipCashTotal.toFixed(2)}`
+                      })`
+                    : parsedSelected.length === 0 
                     ? 'Nenhum item selecionado' 
                     : `${parsedSelected.length} ${parsedSelected.length === 1 ? 'item selecionado' : 'itens selecionados'}`}
                 </span>
@@ -552,7 +950,7 @@ export function JoinQueueModal({
               </div>
             </div>
 
-            {parsedSelected.length > 0 && (
+            {!isVipOnlySchedule && parsedSelected.length > 0 && (
               <div className="mt-3 pt-2.5 border-t border-white/5 space-y-1.5">
                 {parsedSelected.map(ps => {
                   const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
@@ -583,7 +981,13 @@ export function JoinQueueModal({
             type="submit"
             className="w-full bg-gold hover:bg-gold-light text-carbon font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-gold/20 flex items-center justify-center gap-2 mt-2"
           >
-            <span>{formType === 'scheduled' ? 'Confirmar Agendamento' : 'Confirmar e Entrar'}</span>
+            <span>
+              {isVipOnlySchedule
+                ? 'Confirmar Reserva na Sala VIP'
+                : formType === 'scheduled'
+                ? 'Confirmar Agendamento'
+                : 'Confirmar e Entrar'}
+            </span>
             {totalExpectedPrice > 0 && (
               <span className="bg-carbon/20 px-2.5 py-0.5 rounded-md text-xs font-mono font-bold">
                 R$ {totalExpectedPrice.toFixed(2)}

@@ -186,6 +186,15 @@ export function useQueueTimers(
   });
 
   for (const item of sortedQueue) {
+      if (item.isVipSchedule) {
+          const schedStart = item.type === 'scheduled' && item.scheduledTime ? getSchedTime(item) : now;
+          const vipDurationMs = ((item.vipDurationHours || 1) * 60) * 60000;
+          exactStartTimes[item.id] = schedStart;
+          queueWaitTimes[item.id] = Math.max(0, Math.floor((schedStart - now) / 60000));
+          queueIntervals[item.id] = { start: schedStart, end: schedStart + vipDurationMs };
+          continue;
+      }
+
       const durationMs = getDuration(item) * 60000;
       let targetBarberId = item.barberId;
       

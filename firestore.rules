@@ -46,7 +46,7 @@ service cloud.firestore {
           'bonuses', 'seasonHighestTierLevel', 'highestTierLevel', 'lastPointsUpdate',
           'points', 'seasonalPoints', 'weeklyPoints', 'lifetimePoints', 'level',
           'seasonHighestPoints', 'highestSeasonalPoints', 'manualTierLevel', 'manualTierOverride',
-          'lastReconciledAt'
+          'lastReconciledAt', 'season2AuditRestoredV1'
         ])
       );
       allow delete: if isAdmin() || (isSignedIn() && request.auth.uid == clientId);

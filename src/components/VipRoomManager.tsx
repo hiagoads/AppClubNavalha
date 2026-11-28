@@ -11,14 +11,25 @@ import {
   History, 
   Search,
   Sparkles,
-  Award
+  Award,
+  CalendarClock,
+  Play,
+  XCircle,
+  DollarSign,
+  Coins,
+  Scissors
 } from 'lucide-react';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { useVipRoom } from '../hooks/useVipRoom';
+import { useSettings } from '../hooks/useSettings';
+import { useQueue } from '../hooks/useQueue';
 import { VipStationCard } from './vip/VipStationCard';
 import { StartSessionModal } from './vip/StartSessionModal';
 import { EditStationModal } from './vip/EditStationModal';
 import { PausedGameResolutionModal } from './modals/PausedGameResolutionModal';
-import { VipStation, VipConsoleType, VipStationStatus, VipPausedSession } from '../types';
+import { VipStation, VipConsoleType, VipStationStatus, VipPausedSession, Booking, BookingStatus } from '../types';
+import toast from 'react-hot-toast';
 
 export function VipRoomManager() {
   const {
@@ -37,12 +48,87 @@ export function VipRoomManager() {
     discardPausedSession
   } = useVipRoom();
 
+  const {
+    schedulingMode,
+    vipHourlyRate,
+    vipHourlyPointsCost,
+    updateSettings
+  } = useSettings();
+
+  const { queue } = useQueue();
+  const vipScheduledBookings = (queue || []).filter(b => b.isVipSchedule);
+
   const [activeFilter, setActiveFilter] = useState<'all' | 'occupied' | 'available' | 'maintenance'>('all');
   const [sessionTargetStation, setSessionTargetStation] = useState<VipStation | null>(null);
   const [editingStation, setEditingStation] = useState<VipStation | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [deletingStation, setDeletingStation] = useState<{ id: string; name: string } | null>(null);
   const [resolvingPausedSession, setResolvingPausedSession] = useState<VipPausedSession | null>(null);
+
+  const handleToggleVipOnlyScheduling = async () => {
+    const nextMode = schedulingMode === 'vip_only' ? 'normal' : 'vip_only';
+    try {
+      await updateSettings({ schedulingMode: nextMode });
+      toast.success(
+        nextMode === 'vip_only'
+          ? 'Horários de agendamento definidos apenas para a Sala VIP!'
+          : 'Agendamento voltou ao modo normal (Cortes e Serviços).'
+      );
+    } catch (err) {
+      toast.error('Erro ao alterar modo de agendamento.');
+    }
+  };
+
+  const handleStartScheduledVipBooking = async (booking: Booking) => {
+    const availableList = stations.filter(s => s.status === 'available');
+    if (availableList.length === 0) {
+      toast.error('Nenhum console livre no momento. Libere uma estação primeiro.');
+      return;
+    }
+
+    let targetStation = availableList.find(s => s.id === booking.vipStationId);
+    if (!targetStation) {
+      targetStation = availableList[0];
+    }
+
+    const totalMinutes = (booking.vipDurationHours || 1) * 60;
+    const bonusTypeUsed =
+      booking.vipPaymentMethod === 'vip_bonus'
+        ? 'vip_hours'
+        : 'manual';
+
+    try {
+      await startSession(targetStation.id, {
+        clientId: booking.clientId || '',
+        clientName: booking.clientName,
+        clientWhatsapp: booking.clientWhatsapp,
+        totalMinutes,
+        bonusTypeUsed,
+        hoursToDeduct: booking.vipPaymentMethod === 'vip_bonus' ? (booking.vipDurationHours || 1) : 0
+      });
+
+      await updateDoc(doc(db, 'bookings', booking.id), {
+        status: BookingStatus.COMPLETED,
+        price: booking.expectedPrice ?? 0,
+        isPaid: true,
+        serviceStartTime: new Date().toISOString()
+      });
+      toast.success(`Sessão iniciada em ${targetStation.name} para ${booking.clientName}!`);
+    } catch (err) {
+      console.error('Error completing VIP schedule booking:', err);
+    }
+  };
+
+  const handleCancelVipBooking = async (bookingId: string) => {
+    try {
+      await updateDoc(doc(db, 'bookings', bookingId), {
+        status: BookingStatus.CANCELLED
+      });
+      toast.success('Agendamento da Sala VIP removido.');
+    } catch (err) {
+      toast.error('Erro ao cancelar agendamento.');
+    }
+  };
 
   // Métricas
   const totalStations = stations.length;
@@ -99,7 +185,23 @@ export function VipRoomManager() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-3 shrink-0 flex-wrap">
+          <button
+            onClick={handleToggleVipOnlyScheduling}
+            className={`flex items-center gap-2 py-2.5 px-4 text-xs font-bold rounded-xl border transition-all ${
+              schedulingMode === 'vip_only'
+                ? 'bg-gold/20 border-gold text-gold shadow-lg shadow-gold/10'
+                : 'bg-white/5 border-white/15 text-white/70 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <CalendarClock className="w-4 h-4" />
+            <span>
+              {schedulingMode === 'vip_only'
+                ? 'Agendamento: Apenas Sala VIP (Ativo)'
+                : 'Deixar Agendamento Apenas p/ Sala VIP'}
+            </span>
+          </button>
+
           <button
             onClick={() => setIsAddModalOpen(true)}
             className="btn-primary flex items-center gap-2 py-2.5 px-4 text-xs font-bold rounded-xl shadow-lg shadow-gold/20"
@@ -108,6 +210,131 @@ export function VipRoomManager() {
           </button>
         </div>
       </div>
+
+      {/* Banner de Status do Modo de Agendamento Exclusivo Sala VIP */}
+      <div className={`rounded-2xl p-4 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all ${
+        schedulingMode === 'vip_only'
+          ? 'bg-gradient-to-r from-gold/15 via-carbon-light to-gold/5 border-gold/40'
+          : 'bg-carbon-light border-white/10'
+      }`}>
+        <div className="flex items-start sm:items-center gap-3">
+          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+            schedulingMode === 'vip_only'
+              ? 'bg-gold text-carbon font-bold'
+              : 'bg-white/5 text-white/50'
+          }`}>
+            {schedulingMode === 'vip_only' ? <Gamepad2 className="w-5 h-5" /> : <Scissors className="w-5 h-5" />}
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-bold text-white">
+                {schedulingMode === 'vip_only'
+                  ? 'Horários de Agendamento Exclusivos para a Sala VIP'
+                  : 'Modo de Agendamento Atual: Normal (Cortes e Serviços)'}
+              </h3>
+              <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                schedulingMode === 'vip_only'
+                  ? 'bg-gold/20 text-gold border border-gold/40'
+                  : 'bg-white/10 text-white/50'
+              }`}>
+                {schedulingMode === 'vip_only' ? 'Exclusivo Sala VIP' : 'Padrão'}
+              </span>
+            </div>
+            <p className="text-xs text-white/60 mt-0.5">
+              {schedulingMode === 'vip_only'
+                ? `Qualquer cliente pode agendar console pagando R$ ${Number(vipHourlyRate).toFixed(2)}/h, usando ${vipHourlyPointsCost.toLocaleString('pt-BR')} pts/h ou bônus de horas VIP. Cortes funcionam na fila presencial.`
+                : 'Ative a chave ao lado se quiser que os horários de agendamento do app fiquem exclusivos para reservas dos consoles da Sala VIP.'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          onClick={handleToggleVipOnlyScheduling}
+          className={`px-4 py-2 rounded-xl text-xs font-bold shrink-0 transition-all ${
+            schedulingMode === 'vip_only'
+              ? 'bg-white/10 hover:bg-white/15 text-white border border-white/15'
+              : 'bg-gold hover:bg-gold-light text-carbon shadow-md shadow-gold/10'
+          }`}
+        >
+          {schedulingMode === 'vip_only' ? 'Voltar p/ Agendamento Normal' : 'Ativar Apenas Sala VIP'}
+        </button>
+      </div>
+
+      {/* Seção de Agendamentos da Sala VIP */}
+      {vipScheduledBookings.length > 0 && (
+        <div className="bg-gradient-to-r from-gold/10 via-carbon-light to-gold/5 border border-gold/30 rounded-2xl p-5 space-y-3.5 shadow-lg shadow-black/40">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-gold/20 border border-gold/40 flex items-center justify-center text-gold">
+                <CalendarClock className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-bold text-sm text-white flex items-center gap-2">
+                  Reservas Agendadas para a Sala VIP ({vipScheduledBookings.length})
+                </h3>
+                <p className="text-xs text-white/50">
+                  Clientes que agendaram horário para jogar nos consoles da Sala VIP.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {vipScheduledBookings.map(vb => (
+              <div key={vb.id} className="bg-carbon border border-white/10 hover:border-gold/40 p-4 rounded-xl flex flex-col justify-between gap-3 transition-all">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold text-gold uppercase tracking-wider bg-gold/15 px-2 py-0.5 rounded border border-gold/30">
+                        Horário: {vb.scheduledTime || '-'}
+                      </span>
+                      {vb.vipPaymentMethod === 'vip_bonus' ? (
+                        <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/30">
+                          Bônus VIP
+                        </span>
+                      ) : vb.vipPaymentMethod === 'points' ? (
+                        <span className="text-[10px] font-bold text-purple-300 bg-purple-500/15 px-2 py-0.5 rounded border border-purple-500/30">
+                          Pago c/ Pontos ({vb.vipPointsCost || 0} pts)
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30">
+                          R$ {Number(vb.expectedPrice || 0).toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="font-bold text-white text-base mt-1.5 truncate">{vb.clientName}</h4>
+                    {vb.clientWhatsapp && <p className="text-xs text-white/50 font-mono">{vb.clientWhatsapp}</p>}
+                    <p className="text-xs text-white/70 mt-1">
+                      Console: <strong className="text-gold">{vb.vipStationName || 'Qualquer Console'}</strong>
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0 bg-gold/10 border border-gold/20 rounded-xl px-2.5 py-1.5">
+                    <span className="text-[9px] font-bold text-gold uppercase block">Duração</span>
+                    <span className="text-xl font-mono font-black text-gold">{vb.vipDurationHours || 1}h</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 border-t border-white/5">
+                  <button
+                    onClick={() => handleStartScheduledVipBooking(vb)}
+                    className="flex-1 btn-primary text-xs py-2 px-3 rounded-lg flex items-center justify-center gap-1.5 font-bold"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Iniciar no Console
+                  </button>
+                  <button
+                    onClick={() => handleCancelVipBooking(vb.id)}
+                    title="Cancelar reserva"
+                    className="p-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg text-xs transition-colors shrink-0"
+                  >
+                    <XCircle className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Cards de Métricas / Visão Geral */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

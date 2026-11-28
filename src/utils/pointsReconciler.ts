@@ -53,8 +53,395 @@ export function getCurrentWeekWindow(lastWeekClosedAt?: any): { startTime: Date;
   };
 }
 
+export const SEASON_2_START_ISO = '2026-10-21T15:25:00.000Z';
+
+export interface Season2ClientRestorationSpec {
+  username: string;
+  targetSeasonalPoints: number;
+  seasonalDelta: number;
+  targetBalancePoints: number;
+  balanceDelta: number;
+  targetTierLevel: number;
+  note: string;
+}
+
+export const SEASON_2_AUDIT_RESTORATION_MAP: Record<string, Season2ClientRestorationSpec> = {
+  // Grupo A: Clientes que recuperam/sobem para Patente Prata ou Bronze + Bônus de Saldo (8 Contas)
+  '5RlPwPrH4nXyeBPQddtFZMgmhU63': {
+    username: 'franca',
+    targetSeasonalPoints: 12600,
+    seasonalDelta: 7200,
+    targetBalancePoints: 13800,
+    balanceDelta: 2200,
+    targetTierLevel: 3,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +7.200 pts na Temporada, +2.200 pts no Saldo e Patente Prata'
+  },
+  'dwq4DwEaW9VMVzP9gzOqAX3jUEo1': {
+    username: 'clebson',
+    targetSeasonalPoints: 7500,
+    seasonalDelta: 5000,
+    targetBalancePoints: 8600,
+    balanceDelta: 1100,
+    targetTierLevel: 2,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +5.000 pts na Temporada, +1.100 pts Bônus Bronze no Saldo e Patente Bronze'
+  },
+  'XJZdiB99m4REKSlEMoDzRtlwVbA2': {
+    username: 'Elias',
+    targetSeasonalPoints: 7300,
+    seasonalDelta: 5000,
+    targetBalancePoints: 1400,
+    balanceDelta: 1100,
+    targetTierLevel: 2,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +5.000 pts na Temporada, +1.100 pts Bônus Bronze no Saldo e Patente Bronze'
+  },
+  'vKDPVRe7f8SpVlTlHdztnxvxmiA2': {
+    username: 'Gustavo tvrs',
+    targetSeasonalPoints: 6400,
+    seasonalDelta: 3200,
+    targetBalancePoints: 7500,
+    balanceDelta: 1100,
+    targetTierLevel: 2,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +3.200 pts na Temporada, +1.100 pts Bônus Bronze no Saldo e Patente Bronze'
+  },
+  '8Z9XdIa7JRZQ4SRFjkAFNtceC8k1': {
+    username: 'miqueias',
+    targetSeasonalPoints: 6200,
+    seasonalDelta: 3200,
+    targetBalancePoints: 7300,
+    balanceDelta: 1100,
+    targetTierLevel: 2,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +3.200 pts na Temporada, +1.100 pts Bônus Bronze no Saldo e Patente Bronze'
+  },
+  'CaupK6ZZ1jZ8w8btShUxe8Zw2xg2': {
+    username: 'raiff',
+    targetSeasonalPoints: 5900,
+    seasonalDelta: 2700,
+    targetBalancePoints: 7000,
+    balanceDelta: 1100,
+    targetTierLevel: 2,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.700 pts na Temporada, +1.100 pts Bônus Bronze no Saldo e Patente Bronze'
+  },
+  'FMZ2L6vK7ORLwPsbR3ukbjDW02q1': {
+    username: 'gemesson',
+    targetSeasonalPoints: 5500,
+    seasonalDelta: 5000,
+    targetBalancePoints: 5600,
+    balanceDelta: 1100,
+    targetTierLevel: 2,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +5.000 pts na Temporada, +1.100 pts Bônus Bronze no Saldo e Patente Bronze'
+  },
+  'cetKe2MNkCQi7pCFi4XeMERnehB3': {
+    username: 'Vitor',
+    targetSeasonalPoints: 5000,
+    seasonalDelta: 2500,
+    targetBalancePoints: 6100,
+    balanceDelta: 3600,
+    targetTierLevel: 2,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.500 pts na Temporada, +3.600 pts no Saldo (corte + Bônus Bronze) e Patente Bronze'
+  },
+  // Grupo B: Premiados do Torneio BM (2 Contas)
+  '5uCpyVK86WfNdxB3YWRxZ6FY6Gi1': {
+    username: 'vinnybala040',
+    targetSeasonalPoints: 4000,
+    seasonalDelta: 1000,
+    targetBalancePoints: 9000,
+    balanceDelta: 1100,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +1.000 pts na Temporada e +1.100 pts no Saldo (2º Lugar Torneio BM)'
+  },
+  'hwoUTC4cjBN393wb9anC2n1SHFo2': {
+    username: 'DALTIILINDO',
+    targetSeasonalPoints: 1000,
+    seasonalDelta: 1000,
+    targetBalancePoints: 8000,
+    balanceDelta: 1100,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +1.000 pts na Temporada e +1.100 pts no Saldo (1º Lugar Torneio BM)'
+  },
+  // Grupo C: Caso de Exclusão no Faturamento (1 Conta)
+  'M3HNxBLqBdggai3yoJ8i83pkEwp1': {
+    username: 'cristiano',
+    targetSeasonalPoints: 454,
+    seasonalDelta: 454,
+    targetBalancePoints: 454,
+    balanceDelta: 454,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +454 pts na Temporada e no Saldo (atendimento de 06/11)'
+  },
+  // Grupo D: Restauração dos Pontos da Temporada 2 (22 Contas Iniciantes - Saldo Intacto)
+  'J6lra5STWPWyXpASDk6PhmiRqYk2': {
+    username: 'mateuz099',
+    targetSeasonalPoints: 4500,
+    seasonalDelta: 4500,
+    targetBalancePoints: 4500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +4.500 pts nos Pontos da Temporada'
+  },
+  'YLStVSr6xkXRqXzdEvkJCOVRWn62': {
+    username: 'victor',
+    targetSeasonalPoints: 4000,
+    seasonalDelta: 4000,
+    targetBalancePoints: 4000,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +4.000 pts nos Pontos da Temporada'
+  },
+  'guj61lIJbpOD9WxOAJdZnQXRxH02': {
+    username: 'JONATHAN LOURENCO ARAUJO',
+    targetSeasonalPoints: 3300,
+    seasonalDelta: 3300,
+    targetBalancePoints: 3300,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +3.300 pts nos Pontos da Temporada'
+  },
+  '4jkAMusfJ8OSg1WqTwvCjaSV8K42': {
+    username: 'Matheusnego',
+    targetSeasonalPoints: 3200,
+    seasonalDelta: 3200,
+    targetBalancePoints: 3200,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +3.200 pts nos Pontos da Temporada'
+  },
+  '8wr6M5n7LGdSkuu04ktMcOLhCQn2': {
+    username: 'cristianochico',
+    targetSeasonalPoints: 3000,
+    seasonalDelta: 3000,
+    targetBalancePoints: 3000,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +3.000 pts nos Pontos da Temporada'
+  },
+  'jLG13GfEbPenZAMU2iNyRQDXMPD3': {
+    username: 'pedrox',
+    targetSeasonalPoints: 3000,
+    seasonalDelta: 3000,
+    targetBalancePoints: 3000,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +3.000 pts nos Pontos da Temporada'
+  },
+  'tgb2oKtebUV3unSrEin0q05zavL2': {
+    username: 'pedropersonal',
+    targetSeasonalPoints: 3000,
+    seasonalDelta: 1500,
+    targetBalancePoints: 3000,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +1.500 pts nos Pontos da Temporada'
+  },
+  'Q7rCnTq7zedh3BWQs2dlYAprq5C2': {
+    username: 'pedro',
+    targetSeasonalPoints: 2700,
+    seasonalDelta: 2700,
+    targetBalancePoints: 2700,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.700 pts nos Pontos da Temporada'
+  },
+  'QvcO6bMpdLcdeeTCjgFk2LAmpit2': {
+    username: 'reinaldo',
+    targetSeasonalPoints: 2700,
+    seasonalDelta: 2700,
+    targetBalancePoints: 2700,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.700 pts nos Pontos da Temporada'
+  },
+  'aB5MaaTOwDfdlp8jgrIzjsPkYKZ2': {
+    username: 'gustavo',
+    targetSeasonalPoints: 2700,
+    seasonalDelta: 2700,
+    targetBalancePoints: 2700,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.700 pts nos Pontos da Temporada'
+  },
+  'seIqsHmOZyNq6ZxBuq5W8UlutfM2': {
+    username: 'jesaiassilva',
+    targetSeasonalPoints: 2700,
+    seasonalDelta: 2700,
+    targetBalancePoints: 2700,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.700 pts nos Pontos da Temporada'
+  },
+  'Rhdd6GXQFhQUcf894wlne1Duwm02': {
+    username: 'juliobjj',
+    targetSeasonalPoints: 2500,
+    seasonalDelta: 2500,
+    targetBalancePoints: 2500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.500 pts nos Pontos da Temporada'
+  },
+  'lkXq292ZNYSGt6Ric3zSw7bT4nN2': {
+    username: 'felipebelo',
+    targetSeasonalPoints: 2500,
+    seasonalDelta: 2500,
+    targetBalancePoints: 2500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.500 pts nos Pontos da Temporada'
+  },
+  'q9jKFdq4hLRfwi9KhmK3r6XgHeE3': {
+    username: 'vando',
+    targetSeasonalPoints: 2500,
+    seasonalDelta: 2500,
+    targetBalancePoints: 2500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.500 pts nos Pontos da Temporada'
+  },
+  'tQrlIxoIGlhdO7kWQghZcYaS5y03': {
+    username: 'zaqueu',
+    targetSeasonalPoints: 2500,
+    seasonalDelta: 2500,
+    targetBalancePoints: 2500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.500 pts nos Pontos da Temporada'
+  },
+  'uGAE6sDvikdUXdz5t9t1zsOASvg2': {
+    username: 'Dudu',
+    targetSeasonalPoints: 2500,
+    seasonalDelta: 2500,
+    targetBalancePoints: 2500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.500 pts nos Pontos da Temporada'
+  },
+  'S410kpJHXfcOuq56skVtH1h8oy32': {
+    username: 'sandro',
+    targetSeasonalPoints: 2500,
+    seasonalDelta: 2500,
+    targetBalancePoints: 2500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.500 pts nos Pontos da Temporada'
+  },
+  'm8MGHVvDEpM3zbryhzBBogkkVs82': {
+    username: 'mariaeduarda',
+    targetSeasonalPoints: 2000,
+    seasonalDelta: 2000,
+    targetBalancePoints: 2000,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.000 pts nos Pontos da Temporada'
+  },
+  'pUt0Es1dxAPybDBGIZ1ntXZLWag2': {
+    username: 'brunosilva',
+    targetSeasonalPoints: 2000,
+    seasonalDelta: 2000,
+    targetBalancePoints: 2000,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +2.000 pts nos Pontos da Temporada'
+  },
+  'm2UIek2H6Tf4CG3JbkI6yB3MA4F3': {
+    username: 'miguelparedao',
+    targetSeasonalPoints: 1800,
+    seasonalDelta: 1800,
+    targetBalancePoints: 1800,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +1.800 pts nos Pontos da Temporada'
+  },
+  '8RhN6NP9w8W460rbhma2OO4WJps1': {
+    username: 'dada12',
+    targetSeasonalPoints: 1600,
+    seasonalDelta: 1600,
+    targetBalancePoints: 1600,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +1.600 pts nos Pontos da Temporada'
+  },
+  '3h05ognfm7VREowD0I7OCAZCuxB3': {
+    username: 'adenilsongrande',
+    targetSeasonalPoints: 500,
+    seasonalDelta: 500,
+    targetBalancePoints: 500,
+    balanceDelta: 0,
+    targetTierLevel: 1,
+    note: 'Correção de Auditoria (Temporada 2): Restauração de +500 pts nos Pontos da Temporada'
+  }
+};
+
+/**
+ * Remove bônus residuais de temporadas encerradas (< 2026-10-21T15:25:00.000Z)
+ * ou o antigo bônus Ouro de 03/10/2026 ('rank_ouro_points'), preservando intactos
+ * todos os bônus da Temporada 2 e pódios semanais vigentes.
+ */
+export function cleanLegacySeason1Bonuses(bonuses: any[]): { cleaned: any[]; removedCount: number } {
+  if (!Array.isArray(bonuses) || bonuses.length === 0) {
+    return { cleaned: [], removedCount: 0 };
+  }
+  const cleaned = bonuses.filter((b: any) => {
+    if (!b) return false;
+    if (b.rankKey === 'rank_ouro_points') return false;
+    if (b.createdAt && String(b.createdAt) < SEASON_2_START_ISO) {
+      return false;
+    }
+    return true;
+  });
+  return {
+    cleaned,
+    removedCount: bonuses.length - cleaned.length
+  };
+}
+
+/**
+ * Garante que os objetos de bônus de patente correspondentes ao nível restaurado
+ * na Temporada 2 já constem na lista do cliente (com os bônus em pontos marcados
+ * como isRedeemed: true para impedir qualquer crédito duplicado no saldo).
+ */
+export function ensureRestoredTierBonuses(
+  existingBonuses: any[],
+  targetTierLevel: number,
+  bonusesConfig: RankBonusDefinition[],
+  nowIso: string
+): any[] {
+  const result = Array.isArray(existingBonuses) ? [...existingBonuses] : [];
+  if (targetTierLevel <= 1) return result;
+
+  for (const cfg of bonusesConfig) {
+    if (targetTierLevel >= cfg.level) {
+      const alreadyHas = result.some((b: any) => {
+        if (b.rankKey && b.rankKey === cfg.rankKey) return true;
+        if (b.title && cfg.title && b.title.trim().toLowerCase() === cfg.title.trim().toLowerCase()) return true;
+        const tLower = String(b.title || '').toLowerCase();
+        const tierLower = String(cfg.tierName || '').toLowerCase();
+        if (cfg.type === 'points' && tLower.includes('pontos') && tLower.includes(tierLower)) return true;
+        if (cfg.type === 'vip_hours' && tLower.includes('vip') && tLower.includes(tierLower)) return true;
+        return false;
+      });
+
+      if (!alreadyHas) {
+        result.push({
+          id: `restored_${cfg.rankKey}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          rankKey: cfg.rankKey,
+          title: cfg.title,
+          type: cfg.type,
+          category: 'rank_level',
+          createdAt: nowIso,
+          ...(cfg.totalHours ? { totalHours: cfg.totalHours, usedHours: 0 } : {}),
+          ...(cfg.type === 'discount_50' || cfg.type === 'popsicle' || cfg.type === 'custom' || cfg.type === 'unlimited_vip' || cfg.type === 'vip_hours'
+            ? { isRedeemed: false }
+            : {}),
+          ...(cfg.type === 'points' ? { isRedeemed: true, bonusPoints: cfg.bonusPoints } : {})
+        });
+      }
+    }
+  }
+
+  return result;
+}
+
 function isBonusOnlyTransaction(tx: any): boolean {
   if (!tx) return false;
+  if (tx.isSeason2AuditRestoration) return false;
   if (tx.scope === 'weekly_only' || tx.scope === 'all_balances' || tx.scope === 'seasonal_only') {
     return false;
   }
@@ -94,11 +481,11 @@ let isReconcilingGlobal = false;
  * Motor de Verificação e Reconciliação Periódica (a cada minuto) e em Tempo Real:
  * 1. Determina a janela temporal da semana atual (atenta à data dos créditos/débitos).
  * 2. Examina todos os clientes cadastrados.
- * 3. Analisa transações (point_transactions) e atendimentos finalizados (bookings com pointsAwarded).
- * 4. Garante estritamente que pontuações da semana passada NÃO interfiram no ranking semanal.
- * 5. Garante que pontos de bônus ou subida de patente NUNCA contem no ranking semanal ou para subir de patente.
- * 6. Reconcilia e atualiza a Patente do cliente com base nos pontos da temporada e metas do admin.
- * 7. Concede automaticamente os bônus de patente pendentes se o cliente subiu de nível.
+ * 3. Executa (uma única vez por cliente via flag season2AuditRestoredV1) a restauração auditada das 33 contas da Temporada 2.
+ * 4. Remove bônus residuais da Temporada 1 (< 21/10/2026 15:25 UTC) sem descontar do saldo atual.
+ * 5. Garante estritamente que pontuações da semana passada NÃO interfiram no ranking semanal.
+ * 6. Garante que pontos de bônus ou subida de patente NUNCA contem no ranking semanal ou para subir de patente.
+ * 7. Reconcilia e atualiza a Patente do cliente com base nos pontos da temporada ativa e metas do admin.
  */
 export async function reconcileAllClientsPointsAndTiers(options?: {
   thresholds?: number[];
@@ -107,7 +494,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
   forceFull?: boolean;
 }): Promise<ReconcileResult> {
   const currentUser = auth.currentUser;
-  // Apenas o administrador autenticado pode executar a reconciliação global e atualizar os dados no Firestore
   if (!currentUser) {
     return {
       checkedCount: 0,
@@ -166,7 +552,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
   };
 
   try {
-    // 1. Obter configurações de gamificação diretamente do Firestore (Fonte da Verdade)
     let thresholdsToUse = options?.thresholds && options.thresholds.length >= 8 ? options.thresholds : (getActiveThresholds() || DEFAULT_THRESHOLDS);
     let closedAt = options?.lastWeekClosedAt;
     let bonusesToUse = options?.rankBonuses || getActiveRankBonuses() || DEFAULT_RANK_BONUSES;
@@ -186,14 +571,13 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
           bonusesToUse = sData.rankBonuses;
         }
       }
-    } catch (err) {
+    } catch {
       // ignora se falhar
     }
 
-    const { startTime, startIso, weekStartMs } = getCurrentWeekWindow(closedAt);
+    const { startIso, weekStartMs } = getCurrentWeekWindow(closedAt);
     result.currentWeekStart = startIso;
 
-    // 2. Carregar todos os clientes sem limites arbitrários
     const clientsSnap = await getDocs(collection(db, 'clients'));
     const clientsList = clientsSnap.docs.map(d => ({ id: d.id, ...d.data() as any }));
     result.checkedCount = clientsList.length;
@@ -202,21 +586,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
       return result;
     }
 
-    // Cria índice rápido de clientes por telefone limpo e por nome
-    const clientByCleanPhone: Record<string, any> = {};
-    const clientByName: Record<string, any> = {};
-    for (const c of clientsList) {
-      const cleanPhone = (c.whatsapp || '').replace(/\D/g, '');
-      if (cleanPhone) {
-        clientByCleanPhone[cleanPhone] = c;
-      }
-      if (c.username) clientByName[c.username.trim().toLowerCase()] = c;
-      if (c.firstName) clientByName[c.firstName.trim().toLowerCase()] = c;
-      const fullName = `${c.firstName || ''} ${c.lastName || ''}`.trim().toLowerCase();
-      if (fullName) clientByName[fullName] = c;
-    }
-
-    // 3. Carregar transações de pontos
     const transactionsByClient: Record<string, any[]> = {};
     const existingTxBookingIds = new Set<string>();
 
@@ -239,8 +608,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
       console.warn('Aviso: Não foi possível carregar point_transactions globais:', txErr);
     }
 
-    // 4. Carregar atendimentos finalizados (bookings com status == 'completed')
-    // para capturar pontuações legítimas que possam não ter gerado transação em point_transactions
     const completedBookingsByClient: Record<string, any[]> = {};
     try {
       const bookingsSnap = await getDocs(query(collection(db, 'bookings'), where('status', '==', 'completed')));
@@ -250,10 +617,7 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
         const pts = Number(b.pointsAwarded || 0);
 
         if (pts > 0) {
-          // Identifica o cliente associado ao booking de forma estrita
-          // Clientes sem cadastro no Clube Navalha NÃO geram pontos! Apenas bookings com clientId/awardedClientId pontuam.
           const targetClientId = b.awardedClientId || b.clientId || null;
-
           if (targetClientId) {
             if (!completedBookingsByClient[targetClientId]) {
               completedBookingsByClient[targetClientId] = [];
@@ -268,50 +632,30 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
 
     const nowIso = new Date().toISOString();
 
-    // 5. Analisar cada cliente
     for (const client of clientsList) {
       try {
         let needsUpdate = false;
         const updatePayload: Record<string, any> = {};
 
-        // A) Cálculo estrito dos pontos da semana corrente (weeklyPoints)
         const clientTxs = transactionsByClient[client.id] || [];
         const clientCompletedBookings = completedBookingsByClient[client.id] || [];
 
         let calculatedWeeklyPoints = 0;
-        let legacyRankBonusSeasonalDeduction = 0;
         const depWeeklyMap: Record<string, number> = {};
 
-        // 1. Processa point_transactions
-        for (const tx of clientTxs) {
-          // Auto-reparação das transações de auditoria da semana que foram registradas com 0 pontos:
-          if ((tx.id === 'X1rSGfR3wzkhYGcN53KP' || tx.id === 'AyFzL10IRlSiHv7lxrkU') && Number(tx.points || 0) === 0) {
-            tx.points = 500;
-            tx.weeklyPointsChange = 500;
-            tx.scope = 'weekly_only';
-            tx.type = 'correction';
-            tx.description = 'Correção de auditoria: +500 pts no Ranking Semanal';
-            tx.weeklyBalanceAfter = tx.id === 'X1rSGfR3wzkhYGcN53KP' ? 3400 : 3900;
-            try {
-              updateDoc(doc(db, 'point_transactions', tx.id), {
-                points: 500,
-                weeklyPointsChange: 500,
-                scope: 'weekly_only',
-                type: 'correction',
-                description: 'Correção de auditoria: +500 pts no Ranking Semanal',
-                weeklyBalanceAfter: tx.id === 'X1rSGfR3wzkhYGcN53KP' ? 3400 : 3900
-              }).catch(() => {});
-            } catch {}
-          }
+        // Verifica se já existe transação de restauração da Temporada 2 no extrato
+        const alreadyHasRestorationTx = clientTxs.some(
+          (t: any) => t.isSeason2AuditRestoration === true || String(t.description || '').includes('Correção de Auditoria (Temporada 2)')
+        );
 
-          // Auto-reparação de transações antigas de Bônus de Patente que foram gravadas como 'earned' sem scope 'balance_only'
+        for (const tx of clientTxs) {
+          // Etiqueta transações de bônus de patente sem descontar pontos retroativos de temporadas passadas
           const descLower = String(tx.description || '').toLowerCase();
           if (
             (descLower.includes('bônus de patente') || descLower.includes('bonus de patente')) &&
             tx.scope !== 'balance_only'
           ) {
             const bonusPts = Math.max(0, Number(tx.points || 0));
-            legacyRankBonusSeasonalDeduction += bonusPts;
             tx.type = 'rank_bonus';
             tx.scope = 'balance_only';
             tx.weeklyPointsChange = 0;
@@ -333,33 +677,19 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
             const isDepTx = !!tx.dependentId;
             let change = 0;
 
-            // REGRA FUNDAMENTAL: Pontos provenientes de bônus ou subida de patente servem EXCLUSIVAMENTE para trocas.
-            // Jamais contabilizam no ranking semanal!
-            if (isBonusOnlyTransaction(tx)) {
+            if (tx.isSeason2AuditRestoration || isBonusOnlyTransaction(tx)) {
               change = 0;
-            }
-            // Se a transação gravou weeklyPointsChange explícito, respeita a alteração da semana
-            else if (typeof tx.weeklyPointsChange === 'number') {
+            } else if (typeof tx.weeklyPointsChange === 'number') {
               change = tx.weeklyPointsChange;
-            }
-            // Se foi marcado explicitamente como ajuste exclusivo do ranking semanal
-            else if (tx.scope === 'weekly_only') {
+            } else if (tx.scope === 'weekly_only') {
               change = pts;
-            }
-            // Se foi apenas temporada ('seasonal_only'), NÃO altera o ranking da semana
-            else if (tx.scope === 'seasonal_only') {
+            } else if (tx.scope === 'seasonal_only') {
               change = 0;
-            }
-            // Correções ou ajustes diretos
-            else if (tx.scope === 'custom_direct' || tx.type === 'correction') {
+            } else if (tx.scope === 'custom_direct' || tx.type === 'correction') {
               change = pts;
-            }
-            // Adições e ganhos gerais de serviços
-            else if (tx.type === 'earned' || tx.type === 'manual_add' || pts > 0) {
+            } else if (tx.type === 'earned' || tx.type === 'manual_add' || pts > 0) {
               change = Math.max(0, pts);
-            } 
-            // Deduções e estornos gerais
-            else if (tx.type === 'manual_remove' || tx.type === 'adjusted' || tx.type === 'reverted' || pts < 0) {
+            } else if (tx.type === 'manual_remove' || tx.type === 'adjusted' || tx.type === 'reverted' || pts < 0) {
               if (tx.type !== 'redeem') {
                 change = pts;
               }
@@ -373,7 +703,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
           }
         }
 
-        // 2. Processa atendimentos completados da semana que ainda não estejam em point_transactions
         for (const b of clientCompletedBookings) {
           if (!existingTxBookingIds.has(b.id)) {
             const bTime = parseDateToMs(b.paidAt) || parseDateToMs(b.estimatedEndTime) || parseDateToMs(b.updatedAt) || parseDateToMs(b.createdAt);
@@ -391,7 +720,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
 
         calculatedWeeklyPoints = Math.max(0, calculatedWeeklyPoints);
 
-        // Atualização de dependentes caso necessário
         if (Array.isArray(client.dependents) && client.dependents.length > 0) {
           let depsChanged = false;
           const updatedDeps = client.dependents.map((dep: any) => {
@@ -408,7 +736,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
           }
         }
 
-        // 3. Pontuação semanal calculada estritamente com base na semana corrente (>= weekStartMs)
         const currentWeeklyInDb = client.weeklyPoints ?? 0;
         if (currentWeeklyInDb !== calculatedWeeklyPoints) {
           updatePayload.weeklyPoints = calculatedWeeklyPoints;
@@ -416,20 +743,77 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
           result.rankingsFixedCount++;
         }
 
-        // B) Cálculo da Patente correta e pontos de pico da temporada
-        // Regra estrita do sistema: a patente é calculada EXCLUSIVAMENTE com base nos pontos da temporada (seasonalPoints).
-        // O saldo gastável (points) e pontos de bônus NUNCA interferem na patente!
-        let currentSeasonal = Math.max(0, (client.seasonalPoints ?? 0) - legacyRankBonusSeasonalDeduction);
-        if (legacyRankBonusSeasonalDeduction > 0 && currentSeasonal !== (client.seasonalPoints ?? 0)) {
-          updatePayload.seasonalPoints = currentSeasonal;
+        // B) Limpeza de bônus residuais da Temporada 1 (< 21/10/2026 15:25 UTC)
+        const { cleaned: cleanedFromS1, removedCount: removedS1Count } = cleanLegacySeason1Bonuses(client.bonuses || []);
+        let workingBonuses = cleanedFromS1;
+        if (removedS1Count > 0) {
+          updatePayload.bonuses = workingBonuses;
           needsUpdate = true;
         }
 
-        // Como resgates de recompensas ('redeem') descontam apenas de 'points' e nunca de 'seasonalPoints',
-        // o pico legítimo da temporada é estritamente igual ao 'currentSeasonal' (evitando contaminação por pontos bônus de saldo).
-        const peakPoints = currentSeasonal;
+        // C) Restauração Idempotente da Temporada 2 para as 33 Contas
+        let currentSeasonal = Math.max(0, client.seasonalPoints ?? 0);
+        let currentBalance = Math.max(0, client.points ?? 0);
+        const restorationSpec = SEASON_2_AUDIT_RESTORATION_MAP[client.id];
 
-        // Calcula a patente exata merecida com base nos pontos de temporada e metas ativas definidas pelo admin
+        if (restorationSpec && !client.season2AuditRestoredV1 && !alreadyHasRestorationTx) {
+          const restoredSeasonal = Math.max(
+            restorationSpec.targetSeasonalPoints,
+            currentSeasonal + restorationSpec.seasonalDelta
+          );
+          const restoredBalance = restorationSpec.balanceDelta > 0
+            ? Math.max(restorationSpec.targetBalancePoints, currentBalance + restorationSpec.balanceDelta)
+            : currentBalance;
+
+          const actualSeasonalAdded = restoredSeasonal - currentSeasonal;
+          const actualBalanceAdded = restoredBalance - currentBalance;
+
+          currentSeasonal = restoredSeasonal;
+          currentBalance = restoredBalance;
+
+          updatePayload.seasonalPoints = restoredSeasonal;
+          updatePayload.points = restoredBalance;
+          updatePayload.season2AuditRestoredV1 = true;
+
+          // Garante que os bônus da patente restaurada constem em bonuses sem duplicar créditos
+          workingBonuses = ensureRestoredTierBonuses(
+            workingBonuses,
+            restorationSpec.targetTierLevel,
+            bonusesToUse,
+            nowIso
+          );
+          updatePayload.bonuses = workingBonuses;
+          needsUpdate = true;
+
+          // Registra no extrato a Correção de Auditoria da Temporada 2
+          try {
+            const isSeasonalOnlyRestore = actualBalanceAdded === 0;
+            await addDoc(collection(db, 'point_transactions'), {
+              clientId: client.id,
+              clientName: client.username || client.firstName || restorationSpec.username,
+              points: isSeasonalOnlyRestore ? actualSeasonalAdded : actualBalanceAdded,
+              type: 'correction',
+              scope: isSeasonalOnlyRestore ? 'seasonal_only' : 'custom_direct',
+              isSeason2AuditRestoration: true,
+              weeklyPointsChange: 0,
+              seasonalPointsChange: actualSeasonalAdded,
+              balancePointsChange: actualBalanceAdded,
+              balanceAfter: restoredBalance,
+              seasonalBalanceAfter: restoredSeasonal,
+              weeklyBalanceAfter: calculatedWeeklyPoints,
+              description: restorationSpec.note,
+              createdAt: nowIso
+            });
+          } catch (txCreateErr) {
+            console.warn(`Aviso ao registrar transação de auditoria para ${client.id}:`, txCreateErr);
+          }
+        } else if (restorationSpec && !client.season2AuditRestoredV1 && alreadyHasRestorationTx) {
+          updatePayload.season2AuditRestoredV1 = true;
+          needsUpdate = true;
+        }
+
+        // D) Cálculo da Patente correta com base nos pontos da temporada ativa
+        const peakPoints = currentSeasonal;
         let legitimateTierLevel = 1;
         for (let i = thresholdsToUse.length - 1; i >= 0; i--) {
           if (peakPoints >= thresholdsToUse[i]) {
@@ -438,7 +822,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
           }
         }
 
-        // Se houver override manual definido pelo admin, respeita o override
         const targetTierLevel = (client.manualTierOverride && typeof client.manualTierLevel === 'number' && client.manualTierLevel >= 1 && client.manualTierLevel <= 8)
           ? client.manualTierLevel
           : legitimateTierLevel;
@@ -448,7 +831,6 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
             client.highestTierLevel !== targetTierLevel ||
             (client.seasonHighestPoints ?? 0) !== peakPoints ||
             (client.highestSeasonalPoints ?? 0) !== peakPoints) {
-          
           updatePayload.level = targetTierLevel;
           updatePayload.seasonHighestTierLevel = targetTierLevel;
           updatePayload.highestTierLevel = targetTierLevel;
@@ -458,16 +840,14 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
           result.tiersFixedCount++;
         }
 
-        // C) Limpeza de bônus indevidos de patentes superiores que o cliente ainda não atingiu
-        let clientBonuses: any[] = Array.isArray(client.bonuses) ? [...client.bonuses] : [];
-        const initialBonusCount = clientBonuses.length;
+        // E) Limpeza apenas de bônus da Temporada 2 (>= SEASON_2_START_ISO) caso sejam de patente superior não atingida
+        const beforeFilterCount = workingBonuses.length;
         let revokedRankBonusPoints = 0;
 
-        // Filtra para remover bônus de patentes (category === 'rank_level') cujo nível seja maior que o targetTierLevel
-        clientBonuses = clientBonuses.filter((b: any) => {
-          if (b.category === 'rank_level') {
-            const bonusTierDef = bonusesToUse.find(cfg => 
-              cfg.rankKey === b.rankKey || 
+        workingBonuses = workingBonuses.filter((b: any) => {
+          if (b.category === 'rank_level' && (!b.createdAt || String(b.createdAt) >= SEASON_2_START_ISO)) {
+            const bonusTierDef = bonusesToUse.find(cfg =>
+              cfg.rankKey === b.rankKey ||
               cfg.title?.trim().toLowerCase() === b.title?.trim().toLowerCase()
             );
             if (bonusTierDef && bonusTierDef.level > targetTierLevel) {
@@ -476,28 +856,27 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
                 return false;
               }
               if (!b.isRedeemed) {
-                return false; // Remove bônus de patente indevida não resgatado
+                return false;
               }
             }
           }
           return true;
         });
 
-        if (clientBonuses.length !== initialBonusCount) {
-          updatePayload.bonuses = clientBonuses;
+        if (workingBonuses.length !== beforeFilterCount) {
+          updatePayload.bonuses = workingBonuses;
           if (revokedRankBonusPoints > 0) {
-            updatePayload.points = Math.max(0, (client.points ?? 0) - revokedRankBonusPoints);
+            updatePayload.points = Math.max(0, currentBalance - revokedRankBonusPoints);
           }
           needsUpdate = true;
         }
 
-        // D) Aplicar atualização no banco se necessário
+        // F) Aplicar atualização no banco se necessário
         if (needsUpdate) {
           updatePayload.lastReconciledAt = nowIso;
           await updateDoc(doc(db, 'clients', client.id), updatePayload);
           result.updatedCount++;
 
-          // Sincronizar bônus de patente para a patente legitimamente conquistada
           try {
             await checkAndSyncClientRankBonuses(
               client.id,
@@ -505,7 +884,7 @@ export async function reconcileAllClientsPointsAndTiers(options?: {
               thresholdsToUse,
               bonusesToUse
             );
-          } catch (bonusErr) {
+          } catch {
             // ignora erro em bonus individual
           }
         }

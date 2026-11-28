@@ -83,6 +83,13 @@ export interface Booking {
   notifiedCompleted?: boolean;
   pushSubscription?: any;
   pausedGameSession?: VipPausedSession | null;
+  // VIP Room Scheduling fields
+  isVipSchedule?: boolean;
+  vipStationId?: string;
+  vipStationName?: string;
+  vipDurationHours?: number;
+  vipPaymentMethod?: 'cash' | 'vip_bonus' | 'points';
+  vipPointsCost?: number;
 }
 
 export interface ClientStats {
@@ -208,6 +215,12 @@ export interface VipActiveSession {
   startedBy?: string;
 }
 
+export interface VipPricingTier {
+  hours: number;
+  price: number;
+  pointsCost?: number;
+}
+
 export interface VipStation {
   id: string;
   name: string;
@@ -217,6 +230,10 @@ export interface VipStation {
   order: number;
   currentSession?: VipActiveSession | null;
   notes?: string;
+  pricingMode?: 'default' | 'custom';
+  customHourlyRate?: number;
+  customHourlyPointsCost?: number;
+  customPricingTiers?: VipPricingTier[];
   createdAt: string;
   updatedAt?: string;
 }

@@ -247,6 +247,26 @@ export function VipStationCard({
             </span>
           )}
         </div>
+
+        {/* Badge de Preço da Estação */}
+        <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+          {station.pricingMode === 'custom' ? (
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-gold bg-gold/10 border border-gold/30 px-2 py-0.5 rounded-md">
+              <Sparkles className="w-3 h-3" />
+              {Array.isArray(station.customPricingTiers) && station.customPricingTiers.length > 0
+                ? station.customPricingTiers
+                    .slice()
+                    .sort((a, b) => a.hours - b.hours)
+                    .map(t => `${t.hours}h = R$ ${Number(t.price).toFixed(2).replace('.00', '')}`)
+                    .join(' • ')
+                : `R$ ${Number(station.customHourlyRate || 20).toFixed(2)}/h`}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-white/40 bg-white/5 border border-white/10 px-2 py-0.5 rounded-md">
+              Valor Padrão da Sala VIP
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Corpo Central: Dados do Jogador ou Call to Action */}

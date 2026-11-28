@@ -1282,6 +1282,13 @@ export function ClientPointsAuditModal({
                 const pts = item.points ?? 0;
                 const isWeekly = (item as any).scope === 'weekly_only' || (typeof (item as any).weeklyPointsChange === 'number' && (item as any).weeklyPointsChange !== 0 && !(item as any).balancePointsChange);
                 const isSeasonal = (item as any).scope === 'seasonal_only' || (typeof (item as any).seasonalPointsChange === 'number' && (item as any).seasonalPointsChange !== 0 && !(item as any).balancePointsChange);
+                const hasDualSeasonalAndBalance =
+                  (item as any).scope === 'both' &&
+                  typeof (item as any).seasonalPointsChange === 'number' &&
+                  (item as any).seasonalPointsChange !== 0 &&
+                  typeof (item as any).balancePointsChange === 'number' &&
+                  (item as any).balancePointsChange !== 0 &&
+                  (item as any).seasonalPointsChange !== (item as any).balancePointsChange;
                 const displayPts = isWeekly ? ((item as any).weeklyPointsChange ?? pts) : (isSeasonal ? ((item as any).seasonalPointsChange ?? pts) : pts);
                 const isPositive = displayPts > 0;
 
@@ -1298,7 +1305,7 @@ export function ClientPointsAuditModal({
                           {item.createdAt ? new Date(item.createdAt).toLocaleString('pt-BR') : '-'}
                         </span>
                       </div>
-                      <p className="text-xs font-medium text-white/90 truncate">
+                      <p className="text-xs font-medium text-white/90 truncate" title={item.description || 'Movimentação de pontos'}>
                         {item.description || 'Movimentação de pontos'}
                       </p>
                     </div>
@@ -1315,8 +1322,13 @@ export function ClientPointsAuditModal({
                           ? 'text-white/60' 
                           : 'text-red-400'
                       }`}>
-                        {isPositive ? `+${displayPts.toLocaleString('pt-BR')}` : displayPts.toLocaleString('pt-BR')} pts {isWeekly ? '(Semana)' : isSeasonal ? '(Temp)' : ''}
+                        {isPositive ? `+${displayPts.toLocaleString('pt-BR')}` : displayPts.toLocaleString('pt-BR')} pts {isWeekly ? '(Semana)' : isSeasonal ? '(Temp)' : hasDualSeasonalAndBalance ? '(Saldo)' : ''}
                       </span>
+                      {hasDualSeasonalAndBalance && (
+                        <span className="font-mono font-bold text-xs text-purple-400 block">
+                          {(item as any).seasonalPointsChange > 0 ? `+${(item as any).seasonalPointsChange.toLocaleString('pt-BR')}` : (item as any).seasonalPointsChange.toLocaleString('pt-BR')} pts (Temp)
+                        </span>
+                      )}
                       {isWeekly && typeof (item as any).weeklyBalanceAfter === 'number' ? (
                         <span className="text-[10px] text-cyan-400/70 font-mono block">
                           Semana após: {(item as any).weeklyBalanceAfter.toLocaleString('pt-BR')} pts
@@ -1326,9 +1338,16 @@ export function ClientPointsAuditModal({
                           Temp após: {(item as any).seasonalBalanceAfter.toLocaleString('pt-BR')} pts
                         </span>
                       ) : typeof item.balanceAfter === 'number' ? (
-                        <span className="text-[10px] text-white/30 font-mono block">
-                          Saldo após: {item.balanceAfter.toLocaleString('pt-BR')} pts
-                        </span>
+                        <>
+                          <span className="text-[10px] text-white/30 font-mono block">
+                            Saldo após: {item.balanceAfter.toLocaleString('pt-BR')} pts
+                          </span>
+                          {typeof (item as any).seasonalBalanceAfter === 'number' && (
+                            <span className="text-[10px] text-purple-400/70 font-mono block">
+                              Temp após: {(item as any).seasonalBalanceAfter.toLocaleString('pt-BR')} pts
+                            </span>
+                          )}
+                        </>
                       ) : null}
                     </div>
                   </div>

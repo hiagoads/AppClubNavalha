@@ -141,3 +141,97 @@ export function validateUsername(username: string): UsernameValidationResult {
 
   return { isValid: true };
 }
+
+import type { VipStation } from './types';
+
+export function getVipStationAvailableHours(station?: VipStation | null): number[] {
+  const defaultHours = [1, 2, 3];
+  if (!station || station.pricingMode !== 'custom' || !Array.isArray(station.customPricingTiers) || station.customPricingTiers.length === 0) {
+    return defaultHours;
+  }
+  const tierHours = station.customPricingTiers
+    .map(t => Number(t.hours))
+    .filter(h => !isNaN(h) && h > 0);
+  const combined = Array.from(new Set([...defaultHours, ...tierHours])).sort((a, b) => a - b);
+  return combined.length > 0 ? combined : defaultHours;
+}
+
+export function getVipStationPricing(
+  station: VipStation | undefined | null,
+  hours: number,
+  defaultHourlyRate: number = 15,
+  defaultHourlyPointsCost: number = 1500
+): {
+  cashPrice: number;
+  pointsCost: number;
+  baseOneHourPrice: number;
+  isCustom: boolean;
+  isPackagePromo: boolean;
+} {
+  const hrs = Math.max(1, Number(hours) || 1);
+  const defRate = Math.max(0, Number(defaultHourlyRate) || 0);
+  const defPts = Math.max(0, Number(defaultHourlyPointsCost) || 0);
+
+  if (!station || station.pricingMode !== 'custom') {
+    return {
+      cashPrice: hrs * defRate,
+      pointsCost: hrs * defPts,
+      baseOneHourPrice: defRate,
+      isCustom: false,
+      isPackagePromo: false
+    };
+  }
+
+  const tiers = Array.isArray(station.customPricingTiers) ? station.customPricingTiers : [];
+  const tier1h = tiers.find(t => Number(t.hours) === 1 && typeof t.price === 'number' && !isNaN(t.price));
+  const baseOneHourPrice = tier1h
+    ? Number(tier1h.price)
+    : typeof station.customHourlyRate === 'number' && !isNaN(station.customHourlyRate)
+    ? station.customHourlyRate
+    : defRate;
+
+  const exactTier = tiers.find(t => Number(t.hours) === hrs && typeof t.price === 'number' && !isNaN(t.price));
+  const cashPrice = exactTier ? Number(exactTier.price) : hrs * baseOneHourPrice;
+
+  const basePts =
+    typeof station.customHourlyPointsCost === 'number' && station.customHourlyPointsCost > 0
+      ? station.customHourlyPointsCost
+      : defPts;
+  const pointsCost =
+    exactTier && typeof exactTier.pointsCost === 'number' && exactTier.pointsCost > 0
+      ? Number(exactTier.pointsCost)
+      : hrs * basePts;
+
+  const isPackagePromo = hrs > 1 && cashPrice < hrs * baseOneHourPrice;
+
+  return {
+    cashPrice,
+    pointsCost,
+    baseOneHourPrice,
+    isCustom: true,
+    isPackagePromo
+  };
+}
+
+export function formatVipStationPriceSummary(
+  station: VipStation | undefined | null,
+  defaultHourlyRate: number = 15
+): string {
+  if (!station || station.pricingMode !== 'custom') {
+    return `Padrão (R$ ${Number(defaultHourlyRate || 0).toFixed(2)}/h)`;
+  }
+  const tiers = Array.isArray(station.customPricingTiers)
+    ? [...station.customPricingTiers]
+        .filter(t => Number(t.hours) > 0 && typeof t.price === 'number' && !isNaN(t.price))
+        .sort((a, b) => Number(a.hours) - Number(b.hours))
+    : [];
+
+  if (tiers.length > 0) {
+    return tiers
+      .map(t => `${t.hours}h = R$ ${Number(t.price).toFixed(2).replace('.00', '')}`)
+      .join(' • ');
+  }
+
+  const base = typeof station.customHourlyRate === 'number' ? station.customHourlyRate : defaultHourlyRate;
+  return `R$ ${Number(base).toFixed(2)}/h`;
+}

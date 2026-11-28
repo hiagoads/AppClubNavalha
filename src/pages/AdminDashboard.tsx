@@ -1434,15 +1434,25 @@ export default function AdminDashboard() {
                                 <Edit2 className="w-3 h-3" />
                               </button>
                             </span>
-                            <span className={`text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded whitespace-nowrap ${item.type === 'scheduled' ? 'bg-gold/20 text-gold' : 'bg-white/10 text-white/40'} uppercase font-bold`}>
-                              {item.type === 'walk-in' ? 'PRESENCIAL' : `AGENDADO ${item.scheduledDate ? item.scheduledDate.split('-').reverse().slice(0,2).join('/') + ' ' : ''}${item.scheduledTime || ''}`}
+                            <span className={`text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded whitespace-nowrap ${
+                              item.isVipSchedule
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                                : item.type === 'scheduled'
+                                ? 'bg-gold/20 text-gold'
+                                : 'bg-white/10 text-white/40'
+                            } uppercase font-bold`}>
+                              {item.isVipSchedule
+                                ? `🎮 SALA VIP ${item.scheduledDate ? item.scheduledDate.split('-').reverse().slice(0,2).join('/') + ' ' : ''}${item.scheduledTime || ''}`
+                                : item.type === 'walk-in'
+                                ? 'PRESENCIAL'
+                                : `AGENDADO ${item.scheduledDate ? item.scheduledDate.split('-').reverse().slice(0,2).join('/') + ' ' : ''}${item.scheduledTime || ''}`}
                             </span>
                           </div>
                         </div>
 
                         <div className="flex flex-col gap-3 pl-7 sm:pl-10">
                           <div className="flex items-center gap-2 text-[10px] sm:text-xs text-white/40 flex-wrap">
-                            {item.barberId !== 'any' && (
+                            {!item.isVipSchedule && item.barberId !== 'any' && (
                               <span className="truncate bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-white/70 font-bold flex items-center gap-1">
                                 <Scissors className="w-2.5 h-2.5" />
                                 {barbers.find(b => b.id === item.barberId)?.name || 'Específico'}
@@ -1452,7 +1462,7 @@ export default function AdminDashboard() {
                             <span className="hidden sm:inline">•</span>
                             <span className="flex items-center gap-1 text-gold/70 font-bold bg-gold/10 px-1.5 py-0.5 rounded whitespace-nowrap">
                               <Clock className="w-3 h-3 shrink-0" />
-                              Espera: {formatTime(queueWaitTimes[item.id] || 0)}
+                              {item.isVipSchedule ? `Horário VIP: ${item.scheduledTime || '-'}` : `Espera: ${formatTime(queueWaitTimes[item.id] || 0)}`}
                             </span>
                           </div>
 
@@ -1500,13 +1510,23 @@ export default function AdminDashboard() {
                                  PRESENÇA
                                </button>
                              )}
-                             <button
-                                onClick={() => setCallingBooking(item)}
-                               className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap bg-gold/10 hover:bg-gold text-gold hover:text-carbon px-3 py-1.5 sm:px-4 sm:py-2.5 rounded-lg font-bold text-[10px] sm:text-sm transition-all shrink-0"
-                             >
-                               <Play className="w-3 h-3 sm:w-4 sm:h-4 fill-current" />
-                               CHAMAR
-                             </button>
+                             {item.isVipSchedule ? (
+                               <button
+                                 onClick={() => setActiveTab('vip_room')}
+                                 className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap bg-amber-500/20 hover:bg-amber-400 text-amber-300 hover:text-carbon border border-amber-500/40 px-3 py-1.5 sm:px-4 sm:py-2.5 rounded-lg font-bold text-[10px] sm:text-sm transition-all shrink-0"
+                               >
+                                 <Gamepad2 className="w-3 h-3 sm:w-4 sm:h-4" />
+                                 ABRIR SALA VIP
+                               </button>
+                             ) : (
+                               <button
+                                  onClick={() => setCallingBooking(item)}
+                                 className="flex items-center gap-1.5 sm:gap-2 whitespace-nowrap bg-gold/10 hover:bg-gold text-gold hover:text-carbon px-3 py-1.5 sm:px-4 sm:py-2.5 rounded-lg font-bold text-[10px] sm:text-sm transition-all shrink-0"
+                               >
+                                 <Play className="w-3 h-3 sm:w-4 sm:h-4 fill-current" />
+                                 CHAMAR
+                               </button>
+                             )}
                           </div>
                         </div>
                       </motion.div>

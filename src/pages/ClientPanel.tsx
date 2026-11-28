@@ -11,7 +11,7 @@ import { getDoc, addDoc, collection, doc, updateDoc, serverTimestamp, query, onS
 import { db } from '../lib/firebase';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
-import { formatTime, getDistanceFromLatLonInMeters, parsePrice, parseServiceString, stringifyServices, parsePhone } from '../utils';
+import { formatTime, getDistanceFromLatLonInMeters, parsePrice, parseServiceString, stringifyServices, parsePhone, getVipStationPricing } from '../utils';
 
 export const getServicePrice = (s: any) => {
   if (!s) return 0;
@@ -67,17 +67,24 @@ export default function ClientPanel() {
   const [receipt, setReceipt] = useState<{
     clientName: string;
     services: string;
+    expectedPrice?: number;
     total: number;
     fee: number;
     date: string;
     time: string;
+    isVipSchedule?: boolean;
+    vipStationName?: string;
+    vipDurationHours?: number;
+    vipPaymentMethod?: 'cash' | 'vip_bonus' | 'points';
+    vipPointsCost?: number;
   } | null>(null);
 
   const navigate = useNavigate();
   const [services, setServices] = useState<Service[]>([]);
   const { breaks, activeBreaks, upcomingBreaks, afterCurrentBreaks, now: clockNow } = useBreaks();
-  const { isOpen, schedulingFee, scheduleHours } = useSettings();
+  const { isOpen, schedulingFee, scheduleHours, schedulingMode, vipHourlyRate, vipHourlyPointsCost } = useSettings();
   const { activeRemainingMinutes, queueWaitTimes, sortedQueue, queueIntervals, allOccupiedIntervals } = useQueueTimers(activeBookings, queue, services, breaks, barbers);
+  const { stations, pausedSessions } = useVipRoom();
 
   // Sincroniza bônus de patente pendentes automaticamente quando o cliente acessa o painel
   useEffect(() => {
@@ -113,31 +120,40 @@ export default function ClientPanel() {
     scheduledTime: '',
     scheduledDate: new Date().toISOString().split('T')[0],
     dependentId: undefined as string | undefined,
-    dependentName: undefined as string | undefined
+    dependentName: undefined as string | undefined,
+    vipStationId: 'any',
+    vipDurationHours: 1,
+    vipPaymentMethod: 'cash' as 'cash' | 'vip_bonus' | 'points'
   });
 
   const getAvailableSlots = () => {
     if (!queueIntervals) return [];
+    const isVipOnly = schedulingMode === 'vip_only';
     let reqDuration = 0;
-    const parsed = parseServiceString(formData.serviceIds);
-    if (parsed.length) {
-      parsed.forEach(ps => {
-        const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
-        if (s && !s.isProduct) {
-          reqDuration += (s.duration !== undefined ? s.duration : 30) * ps.quantity;
-        }
-      });
-      if (reqDuration === 0) reqDuration = 30;
+
+    if (isVipOnly) {
+      reqDuration = (formData.vipDurationHours || 1) * 60;
     } else {
-      reqDuration = 30;
+      const parsed = parseServiceString(formData.serviceIds);
+      if (parsed.length) {
+        parsed.forEach(ps => {
+          const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
+          if (s && !s.isProduct) {
+            reqDuration += (s.duration !== undefined ? s.duration : 30) * ps.quantity;
+          }
+        });
+        if (reqDuration === 0) reqDuration = 30;
+      } else {
+        reqDuration = 30;
+      }
     }
     
-    const [year, month, day] = formData.scheduledDate.split('-').map(Number);
+    const [year, month, day] = (formData.scheduledDate || new Date().toISOString().split('T')[0]).split('-').map(Number);
     // get day of week (0 = Sunday, 1 = Monday ...)
     const jsDate = new Date(year, month - 1, day);
     const dayOfWeek = jsDate.getDay();
 
-    let slots = [];
+    let slots: string[] = [];
     if (scheduleHours && scheduleHours[dayOfWeek] && Array.isArray(scheduleHours[dayOfWeek])) {
       slots = [...scheduleHours[dayOfWeek]];
     } else if (scheduleHours && Array.isArray(scheduleHours)) {
@@ -164,6 +180,36 @@ export default function ClientPanel() {
         const slotEnd = slotStart + reqDuration * 60000;
         
         if (slotStart <= Date.now() + 10 * 60000) return false;
+
+        if (isVipOnly) {
+            // Check conflicts with existing VIP schedules on the same station (or all stations if 'any')
+            const targetStationId = formData.vipStationId || 'any';
+            const vipBookingsOnDate = (queue || []).filter(
+              b => b.isVipSchedule && b.type === BookingType.SCHEDULED && b.scheduledTime
+            );
+            const activeStationsCount = Math.max(1, stations.filter(s => s.status !== 'maintenance').length);
+            let overlappingCount = 0;
+
+            for (const vb of vipBookingsOnDate) {
+              const [vh, vm] = (vb.scheduledTime || '00:00').split(':').map(Number);
+              const vDate = new Date();
+              vDate.setFullYear(year, month - 1, day);
+              vDate.setHours(vh, vm, 0, 0);
+              const vStart = vDate.getTime();
+              const vEnd = vStart + ((vb.vipDurationHours || 1) * 60) * 60000;
+
+              if (slotStart < vEnd && slotEnd > vStart) {
+                overlappingCount++;
+                if (targetStationId !== 'any' && vb.vipStationId === targetStationId) {
+                  return false;
+                }
+              }
+            }
+            if (targetStationId === 'any' && overlappingCount >= activeStationsCount) {
+              return false;
+            }
+            return true;
+        }
         
         for (const {start, end} of occupied) {
             if (slotStart < end && slotEnd > start) return false;
@@ -217,6 +263,7 @@ export default function ClientPanel() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const isScheduled = formType === 'scheduled';
+    const isVipOnlySchedule = isScheduled && schedulingMode === 'vip_only';
 
     if (!isOpen && !isScheduled) {
       toast.error('A fila da barbearia está fechada no momento.');
@@ -226,7 +273,7 @@ export default function ClientPanel() {
       toast.error('Nome e WhatsApp são obrigatórios');
       return;
     }
-    if (formData.serviceIds.length === 0) {
+    if (!isVipOnlySchedule && formData.serviceIds.length === 0) {
       toast.error('Selecione pelo menos um serviço');
       return;
     }
@@ -252,27 +299,56 @@ export default function ClientPanel() {
          }
       }
 
-      const isScheduled = formType === 'scheduled';
       if (isScheduled && !formData.scheduledTime) {
         toast.error('Por favor, informe o horário do agendamento.');
         return;
       }
-      let expectedPrice = formType === 'scheduled' ? Number(schedulingFee || 0) : 0;
-      const parsedItems = parseServiceString(formData.serviceIds);
-      parsedItems.forEach(ps => {
-        const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
-        if (s) {
-          expectedPrice += getServicePrice(s) * ps.quantity;
-        }
-      });
 
-      let finalBarberId = formData.barberId;
-      const activeBarbers = barbers.filter(b => b.isActive);
-      if (finalBarberId === 'any' && activeBarbers.length === 1) {
-        finalBarberId = activeBarbers[0].id;
+      const vipDuration = formData.vipDurationHours || 1;
+      const vipPayment = formData.vipPaymentMethod || 'cash';
+      const chosenSt = isVipOnlySchedule ? stations.find(st => st.id === formData.vipStationId) : null;
+      const stationPricing = getVipStationPricing(chosenSt, vipDuration, vipHourlyRate, vipHourlyPointsCost);
+      const vipPointsCost = isVipOnlySchedule && vipPayment === 'points' ? stationPricing.pointsCost : 0;
+
+      if (isVipOnlySchedule && vipPayment === 'points') {
+        if (!clientProfile || (clientProfile.points || 0) < vipPointsCost) {
+          toast.error('Saldo de pontos insuficiente para essa reserva.');
+          return;
+        }
       }
 
-      const formattedServices = stringifyServices(parsedItems);
+      let expectedPrice = isScheduled ? Number(schedulingFee || 0) : 0;
+      let formattedServices = '';
+      let chosenStationName = 'Qualquer Console';
+
+      if (isVipOnlySchedule) {
+        chosenStationName = chosenSt ? `${chosenSt.name} (${chosenSt.consoleModel})` : 'Qualquer Console Disponível';
+        if (vipPayment === 'cash') {
+          expectedPrice += stationPricing.cashPrice;
+        }
+        const paymentTag =
+          vipPayment === 'vip_bonus'
+            ? 'Bônus VIP'
+            : vipPayment === 'points'
+            ? `${vipPointsCost} pts`
+            : `R$ ${stationPricing.cashPrice.toFixed(2)}`;
+        formattedServices = `Sala VIP: ${chosenSt ? chosenSt.name : 'Console Livre'} (${vipDuration}h • ${paymentTag})`;
+      } else {
+        const parsedItems = parseServiceString(formData.serviceIds);
+        parsedItems.forEach(ps => {
+          const s = services.find(x => x.name.trim().toLowerCase() === ps.name.trim().toLowerCase() || x.id === ps.name);
+          if (s) {
+            expectedPrice += getServicePrice(s) * ps.quantity;
+          }
+        });
+        formattedServices = stringifyServices(parsedItems);
+      }
+
+      let finalBarberId = isVipOnlySchedule ? 'any' : formData.barberId;
+      const activeBarbers = barbers.filter(b => b.isActive);
+      if (!isVipOnlySchedule && finalBarberId === 'any' && activeBarbers.length === 1) {
+        finalBarberId = activeBarbers[0].id;
+      }
 
       const docRef = await addDoc(collection(db, 'bookings'), {
         clientName: formData.name,
@@ -289,8 +365,43 @@ export default function ClientPanel() {
           dependentName: formData.dependentName || formData.name 
         } : {}),
         ...(isScheduled && { scheduledTime: formData.scheduledTime, scheduledDate: formData.scheduledDate }),
+        ...(isVipOnlySchedule && {
+          isVipSchedule: true,
+          vipStationId: formData.vipStationId || 'any',
+          vipStationName: chosenStationName,
+          vipDurationHours: vipDuration,
+          vipPaymentMethod: vipPayment,
+          ...(vipPointsCost > 0 ? { vipPointsCost } : {})
+        }),
         ...(subJson && { pushSubscription: subJson })
       });
+
+      // Se agendou Sala VIP usando pontos, debita do saldo gastável e registra no extrato
+      if (isVipOnlySchedule && vipPayment === 'points' && clientProfile?.id && vipPointsCost > 0) {
+        const newPointsBalance = Math.max(0, (clientProfile.points || 0) - vipPointsCost);
+        await updateDoc(doc(db, 'clients', clientProfile.id), {
+          points: newPointsBalance,
+          lastPointsUpdate: new Date().toISOString()
+        });
+        await addDoc(collection(db, 'point_transactions'), {
+          clientId: clientProfile.id,
+          clientName: clientProfile.username,
+          clientAvatar: clientProfile.avatarUrl || '',
+          points: -vipPointsCost,
+          type: 'redeem',
+          scope: 'balance_only',
+          balancePointsChange: -vipPointsCost,
+          seasonalPointsChange: 0,
+          weeklyPointsChange: 0,
+          balanceAfter: newPointsBalance,
+          seasonalBalanceAfter: clientProfile.seasonalPoints ?? 0,
+          weeklyBalanceAfter: clientProfile.weeklyPoints ?? 0,
+          description: `Reserva Sala VIP (${vipDuration}h - ${chosenStationName}) às ${formData.scheduledTime}`,
+          bookingId: docRef.id,
+          createdAt: new Date().toISOString()
+        });
+      }
+
       localStorage.setItem('myBookingId', docRef.id);
       setMyBookingId(docRef.id);
       
@@ -298,10 +409,18 @@ export default function ClientPanel() {
         setReceipt({
           clientName: formData.name,
           services: formattedServices,
+          expectedPrice: expectedPrice,
           total: expectedPrice,
           fee: schedulingFee,
           date: formData.scheduledDate.split('-').reverse().join('/'),
           time: formData.scheduledTime,
+          ...(isVipOnlySchedule ? {
+            isVipSchedule: true,
+            vipStationName: chosenStationName,
+            vipDurationHours: vipDuration,
+            vipPaymentMethod: vipPayment,
+            vipPointsCost
+          } : {})
         });
       } else {
         toast.success(formData.dependentName ? `Corte de ${formData.dependentName} adicionado à fila!` : 'Você entrou na fila!');
@@ -315,7 +434,10 @@ export default function ClientPanel() {
         scheduledTime: '', 
         scheduledDate: new Date().toISOString().split('T')[0],
         dependentId: undefined,
-        dependentName: undefined
+        dependentName: undefined,
+        vipStationId: 'any',
+        vipDurationHours: 1,
+        vipPaymentMethod: 'cash'
       }));
     } catch (err) {
       toast.error('Erro ao agendar');
@@ -440,8 +562,6 @@ export default function ClientPanel() {
   const myBooking = sortedQueue?.find(b => b.id === myBookingId) || activeBookings?.find(b => b.id === myBookingId);
   const myPosition = myBooking ? sortedQueue?.findIndex(b => b.id === myBookingId) + 1 : -1;
   const myWaitTime = myBookingId ? (queueWaitTimes[myBookingId] || 0) : 0;
-
-  const { stations, pausedSessions } = useVipRoom();
 
   const myActiveStation = stations.find(s => {
     if (s.status !== 'occupied' || !s.currentSession) return false;
@@ -935,7 +1055,15 @@ export default function ClientPanel() {
                 }}
                 className="text-gold text-sm font-bold flex items-center gap-1 hover:underline"
               >
-                Agendar Horário <ChevronRight className="w-4 h-4" />
+                {schedulingMode === 'vip_only' ? (
+                  <>
+                    <Gamepad2 className="w-4 h-4" />
+                    <span>Agendar Sala VIP</span>
+                  </>
+                ) : (
+                  <span>Agendar Horário</span>
+                )}
+                <ChevronRight className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -982,14 +1110,24 @@ export default function ClientPanel() {
                         <span className="text-white/50 text-xs sm:text-sm truncate">
                           {booking.serviceId}
                         </span>
-                        <span className={`text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded whitespace-nowrap uppercase font-bold ${booking.type === BookingType.SCHEDULED ? 'bg-gold/20 text-gold border border-gold/30' : 'bg-white/10 text-white/40'}`}>
-                          {booking.type === BookingType.WALK_IN ? 'PRESENCIAL' : `AGENDADO ${booking.scheduledDate ? booking.scheduledDate.split('-').reverse().slice(0,2).join('/') + ' ' : ''}${booking.scheduledTime || ''}`}
+                        <span className={`text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded whitespace-nowrap uppercase font-bold ${
+                          booking.isVipSchedule
+                            ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                            : booking.type === BookingType.SCHEDULED
+                            ? 'bg-gold/20 text-gold border border-gold/30'
+                            : 'bg-white/10 text-white/40'
+                        }`}>
+                          {booking.isVipSchedule
+                            ? `🎮 SALA VIP ${booking.scheduledDate ? booking.scheduledDate.split('-').reverse().slice(0,2).join('/') + ' ' : ''}${booking.scheduledTime || ''}`
+                            : booking.type === BookingType.WALK_IN
+                            ? 'PRESENCIAL'
+                            : `AGENDADO ${booking.scheduledDate ? booking.scheduledDate.split('-').reverse().slice(0,2).join('/') + ' ' : ''}${booking.scheduledTime || ''}`}
                         </span>
                       </div>
                       
                       <div className="flex items-center justify-between gap-3 flex-wrap">
                         <div className="flex items-center gap-2 text-[10px] sm:text-xs text-white/40">
-                          {booking.barberId !== 'any' && (
+                          {!booking.isVipSchedule && booking.barberId !== 'any' && (
                              <span className="truncate bg-white/5 border border-white/10 px-1.5 py-0.5 rounded text-white/70 font-bold flex items-center gap-1">
                                <Scissors className="w-2.5 h-2.5" />
                                {barbers.find(b => b.id === booking.barberId)?.name || 'Específico'}
@@ -997,7 +1135,7 @@ export default function ClientPanel() {
                           )}
                           <span className="flex items-center gap-1 text-gold/70 font-bold bg-gold/10 px-1.5 py-0.5 rounded whitespace-nowrap">
                             <Clock className="w-3 h-3 shrink-0" />
-                            Espera: {formatTime(queueWaitTimes[booking.id] || 0)}
+                            {booking.isVipSchedule ? `Horário: ${booking.scheduledTime || 'Agendado'}` : `Espera: ${formatTime(queueWaitTimes[booking.id] || 0)}`}
                           </span>
                         </div>
                         {booking.status === BookingStatus.CHECKING_IN && (
@@ -1042,9 +1180,16 @@ export default function ClientPanel() {
                   setFormType('scheduled');
                   setShowJoinForm(true);
                 }}
-                className="w-full bg-gold hover:bg-gold-light text-carbon font-bold py-4 rounded-xl shadow-xl transition-all"
+                className="w-full bg-gold hover:bg-gold-light text-carbon font-bold py-4 rounded-xl shadow-xl transition-all flex items-center justify-center gap-2"
               >
-                AGENDAR HORÁRIO
+                {schedulingMode === 'vip_only' ? (
+                  <>
+                    <Gamepad2 className="w-5 h-5" />
+                    <span>AGENDAR SALA VIP</span>
+                  </>
+                ) : (
+                  <span>AGENDAR HORÁRIO</span>
+                )}
               </button>
             </div>
           )}
@@ -1066,6 +1211,12 @@ export default function ClientPanel() {
           schedulingFee={schedulingFee}
           dependents={clientProfile?.dependents}
           parentName={clientProfile?.username}
+          schedulingMode={schedulingMode}
+          vipHourlyRate={vipHourlyRate}
+          vipHourlyPointsCost={vipHourlyPointsCost}
+          vipStations={stations}
+          availableSlots={availableSlots}
+          clientProfile={clientProfile}
         />
       </AnimatePresence>
 

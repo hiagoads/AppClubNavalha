@@ -158,6 +158,10 @@ export function useVipRoom() {
     consoleModel: string;
     consoleType: VipConsoleType;
     notes?: string;
+    pricingMode?: 'default' | 'custom';
+    customHourlyRate?: number;
+    customHourlyPointsCost?: number;
+    customPricingTiers?: { hours: number; price: number; pointsCost?: number }[];
   }) => {
     try {
       const newOrder = stations.length > 0 ? Math.max(...stations.map(s => s.order || 0)) + 1 : 1;
@@ -169,6 +173,10 @@ export function useVipRoom() {
         order: newOrder,
         currentSession: null,
         notes: data.notes?.trim() || '',
+        pricingMode: data.pricingMode || 'default',
+        ...(typeof data.customHourlyRate === 'number' ? { customHourlyRate: data.customHourlyRate } : {}),
+        ...(typeof data.customHourlyPointsCost === 'number' ? { customHourlyPointsCost: data.customHourlyPointsCost } : {}),
+        ...(Array.isArray(data.customPricingTiers) ? { customPricingTiers: data.customPricingTiers } : {}),
         createdAt: new Date().toISOString()
       });
       toast.success(`Estação "${data.name}" criada com sucesso!`);
