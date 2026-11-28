@@ -112,13 +112,18 @@ export default function ClientPanel() {
     }
   }, [clientProfile]);
 
+  const getLocalTodayStr = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   const [formData, setFormData] = useState({
     name: '',
     whatsapp: '',
     serviceIds: [] as string[],
     barberId: 'any',
     scheduledTime: '',
-    scheduledDate: new Date().toISOString().split('T')[0],
+    scheduledDate: getLocalTodayStr(),
     dependentId: undefined as string | undefined,
     dependentName: undefined as string | undefined,
     vipStationId: 'any',
@@ -148,17 +153,20 @@ export default function ClientPanel() {
       }
     }
     
-    const [year, month, day] = (formData.scheduledDate || new Date().toISOString().split('T')[0]).split('-').map(Number);
+    const todayStr = getLocalTodayStr();
+    const selectedDateStr = formData.scheduledDate || todayStr;
+    const [year, month, day] = selectedDateStr.split('-').map(Number);
     // get day of week (0 = Sunday, 1 = Monday ...)
     const jsDate = new Date(year, month - 1, day);
     const dayOfWeek = jsDate.getDay();
 
     let slots: string[] = [];
-    if (scheduleHours && scheduleHours[dayOfWeek] && Array.isArray(scheduleHours[dayOfWeek])) {
-      slots = [...scheduleHours[dayOfWeek]];
+    if (scheduleHours && !Array.isArray(scheduleHours) && Object.keys(scheduleHours).length > 0) {
+      const daySlots = scheduleHours[dayOfWeek] ?? scheduleHours[String(dayOfWeek)];
+      slots = Array.isArray(daySlots) ? [...daySlots].sort() : [];
     } else if (scheduleHours && Array.isArray(scheduleHours)) {
       // backward compatibility if it's still a flat array in DB
-      slots = [...scheduleHours];
+      slots = [...scheduleHours].sort();
     } else {
       // Default to standard slots if missing
       for (let h = 9; h <= 20; h++) {
@@ -182,10 +190,14 @@ export default function ClientPanel() {
         if (slotStart <= Date.now() + 10 * 60000) return false;
 
         if (isVipOnly) {
-            // Check conflicts with existing VIP schedules on the same station (or all stations if 'any')
+            // Check conflicts with existing VIP schedules on the same selected date and station (or all stations if 'any')
             const targetStationId = formData.vipStationId || 'any';
             const vipBookingsOnDate = (queue || []).filter(
-              b => b.isVipSchedule && b.type === BookingType.SCHEDULED && b.scheduledTime
+              b =>
+                b.isVipSchedule &&
+                b.type === BookingType.SCHEDULED &&
+                b.scheduledTime &&
+                (b.scheduledDate || todayStr) === selectedDateStr
             );
             const activeStationsCount = Math.max(1, stations.filter(s => s.status !== 'maintenance').length);
             let overlappingCount = 0;
@@ -205,20 +217,35 @@ export default function ClientPanel() {
                 }
               }
             }
-            if (targetStationId === 'any' && overlappingCount >= activeStationsCount) {
+            if (overlappingCount >= activeStationsCount) {
               return false;
             }
             return true;
         }
         
-        for (const {start, end} of occupied) {
-            if (slotStart < end && slotEnd > start) return false;
-        }
-        
-        for (const b of breaks) {
-            const bStart = b.startTime;
-            const bEnd = b.startTime + b.duration * 60000;
-            if (slotStart < bEnd && slotEnd > bStart) return false;
+        if (selectedDateStr === todayStr) {
+          for (const {start, end} of occupied) {
+              if (slotStart < end && slotEnd > start) return false;
+          }
+          
+          for (const b of breaks) {
+              const bStart = b.startTime;
+              const bEnd = b.startTime + b.duration * 60000;
+              if (slotStart < bEnd && slotEnd > bStart) return false;
+          }
+        } else {
+          const normalBookingsOnDate = (queue || []).filter(
+            b => !b.isVipSchedule && b.type === BookingType.SCHEDULED && b.scheduledTime && (b.scheduledDate || todayStr) === selectedDateStr
+          );
+          for (const nb of normalBookingsOnDate) {
+            const [nh, nm] = (nb.scheduledTime || '00:00').split(':').map(Number);
+            const nDate = new Date();
+            nDate.setFullYear(year, month - 1, day);
+            nDate.setHours(nh, nm, 0, 0);
+            const nStart = nDate.getTime();
+            const nEnd = nStart + 30 * 60000;
+            if (slotStart < nEnd && slotEnd > nStart) return false;
+          }
         }
         
         return true;
@@ -299,8 +326,8 @@ export default function ClientPanel() {
          }
       }
 
-      if (isScheduled && !formData.scheduledTime) {
-        toast.error('Por favor, informe o horário do agendamento.');
+      if (isScheduled && (!formData.scheduledTime || !availableSlots.includes(formData.scheduledTime))) {
+        toast.error('Por favor, selecione um horário disponível do dia escolhido.');
         return;
       }
 
@@ -364,7 +391,7 @@ export default function ClientPanel() {
           dependentId: formData.dependentId, 
           dependentName: formData.dependentName || formData.name 
         } : {}),
-        ...(isScheduled && { scheduledTime: formData.scheduledTime, scheduledDate: formData.scheduledDate }),
+        ...(isScheduled && { scheduledTime: formData.scheduledTime, scheduledDate: formData.scheduledDate || getLocalTodayStr() }),
         ...(isVipOnlySchedule && {
           isVipSchedule: true,
           vipStationId: formData.vipStationId || 'any',
@@ -412,7 +439,7 @@ export default function ClientPanel() {
           expectedPrice: expectedPrice,
           total: expectedPrice,
           fee: schedulingFee,
-          date: formData.scheduledDate.split('-').reverse().join('/'),
+          date: (formData.scheduledDate || getLocalTodayStr()).split('-').reverse().join('/'),
           time: formData.scheduledTime,
           ...(isVipOnlySchedule ? {
             isVipSchedule: true,
@@ -432,7 +459,7 @@ export default function ClientPanel() {
         name: clientProfile?.username || '', 
         whatsapp: parsePhone(clientProfile?.whatsapp || ''), 
         scheduledTime: '', 
-        scheduledDate: new Date().toISOString().split('T')[0],
+        scheduledDate: getLocalTodayStr(),
         dependentId: undefined,
         dependentName: undefined,
         vipStationId: 'any',

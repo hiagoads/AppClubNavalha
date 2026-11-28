@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { X, User, Phone, CheckCircle2, Scissors, Box, Plus, Minus, Gamepad2, Clock, Award, Coins, DollarSign, Tv, Sparkles } from 'lucide-react';
+import { X, User, Phone, CheckCircle2, Scissors, Box, Plus, Minus, Gamepad2, Clock, Award, Coins, DollarSign, Tv, Sparkles, Calendar } from 'lucide-react';
 import { Service, ClientDependent, VipStation, ClientProfile } from '../../types';
 import { formatPhone, parsePhone, parsePrice, parseServiceString, getVipStationPricing, getVipStationAvailableHours, formatVipStationPriceSummary } from '../../utils';
 import { SchedulingMode } from '../../hooks/useSettings';
@@ -39,6 +39,17 @@ interface JoinQueueModalProps {
   clientProfile?: ClientProfile | null;
 }
 
+const SHORT_WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const FULL_WEEKDAYS = [
+  'Domingo',
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado'
+];
+
 export function JoinQueueModal({
   isOpen,
   onClose,
@@ -62,6 +73,33 @@ export function JoinQueueModal({
 
   const isScheduled = formType === 'scheduled';
   const isVipOnlySchedule = isScheduled && schedulingMode === 'vip_only';
+
+  // Gera os 7 dias da semana a partir de hoje para o cliente escolher qual dia reservar
+  const weekDayOptions = useMemo(() => {
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    return Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date(base);
+      d.setDate(base.getDate() + idx);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const dow = d.getDay();
+      return {
+        dateStr: `${yyyy}-${mm}-${dd}`,
+        dayOfWeek: dow,
+        shortLabel: SHORT_WEEKDAYS[dow],
+        fullLabel: FULL_WEEKDAYS[dow],
+        dateFormatted: `${dd}/${mm}`,
+        isToday: idx === 0,
+        isTomorrow: idx === 1
+      };
+    });
+  }, []);
+
+  const selectedDayOption = useMemo(() => {
+    return weekDayOptions.find(d => d.dateStr === formData.scheduledDate) || weekDayOptions[0];
+  }, [weekDayOptions, formData.scheduledDate]);
 
   const getServicePrice = (s: Service) => {
     if (!s) return 0;
@@ -406,13 +444,71 @@ export function JoinQueueModal({
                 </p>
               </div>
 
-              {/* Seleção de Horário */}
+              {/* Seleção do Dia da Semana */}
               <div>
-                <label className="block text-[10px] uppercase tracking-widest mb-1.5 font-bold text-gold">
-                  Horário na Sala VIP {Number(schedulingFee) > 0 ? `(+ R$ ${Number(schedulingFee).toFixed(2)} Taxa)` : ''}
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[10px] uppercase tracking-widest font-bold text-gold flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Escolha o Dia da Semana</span>
+                  </label>
+                  <span className="text-[10px] text-white/60 font-medium">
+                    {selectedDayOption.fullLabel} ({selectedDayOption.dateFormatted})
+                  </span>
+                </div>
+                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                  {weekDayOptions.map(dayOpt => {
+                    const isSelectedDay = (formData.scheduledDate || weekDayOptions[0].dateStr) === dayOpt.dateStr;
+                    return (
+                      <button
+                        key={dayOpt.dateStr}
+                        type="button"
+                        onClick={() =>
+                          setFormData(prev => ({
+                            ...prev,
+                            scheduledDate: dayOpt.dateStr,
+                            scheduledTime: prev.scheduledDate === dayOpt.dateStr ? prev.scheduledTime : ''
+                          }))
+                        }
+                        className={`py-2 px-1 rounded-xl border text-center transition-all flex flex-col items-center justify-center relative ${
+                          isSelectedDay
+                            ? 'bg-gold text-carbon border-gold shadow-md shadow-gold/20'
+                            : 'bg-white/5 border-white/10 text-white/70 hover:border-gold/40 hover:text-white'
+                        }`}
+                      >
+                        <span className="text-[11px] font-extrabold leading-tight">
+                          {dayOpt.shortLabel}
+                        </span>
+                        <span className={`text-[9px] font-mono mt-0.5 ${isSelectedDay ? 'text-carbon/80 font-bold' : 'text-white/40'}`}>
+                          {dayOpt.dateFormatted}
+                        </span>
+                        {dayOpt.isToday && (
+                          <span
+                            className={`mt-0.5 text-[7px] uppercase font-black px-1 rounded ${
+                              isSelectedDay ? 'bg-carbon/20 text-carbon' : 'bg-gold/20 text-gold'
+                            }`}
+                          >
+                            Hoje
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Seleção de Horário Disponível do Dia Selecionado */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[10px] uppercase tracking-widest font-bold text-gold">
+                    Horários Disponíveis — {selectedDayOption.shortLabel} ({selectedDayOption.dateFormatted}){' '}
+                    {Number(schedulingFee) > 0 ? `(+ R$ ${Number(schedulingFee).toFixed(2)} Taxa)` : ''}
+                  </label>
+                  <span className="text-[10px] text-white/40 font-mono">
+                    {availableSlots.length} {availableSlots.length === 1 ? 'horário' : 'horários'}
+                  </span>
+                </div>
                 {availableSlots.length > 0 ? (
-                  <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1 bg-black/30 rounded-xl border border-white/10 custom-scrollbar">
+                  <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1.5 bg-black/30 rounded-xl border border-white/10 custom-scrollbar">
                     {availableSlots.map(slot => {
                       const isSel = formData.scheduledTime === slot;
                       return (
@@ -432,13 +528,14 @@ export function JoinQueueModal({
                     })}
                   </div>
                 ) : (
-                  <input 
-                    required
-                    value={formData.scheduledTime}
-                    onChange={(e) => setFormData({...formData, scheduledTime: e.target.value})}
-                    type="time" 
-                    className="w-full bg-gold/10 border border-gold/30 rounded-xl py-2.5 px-4 focus:outline-none focus:border-gold text-sm text-gold font-bold"
-                  />
+                  <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 text-center">
+                    <p className="text-xs font-bold text-white/70">
+                      Nenhum horário disponível para {selectedDayOption.fullLabel} ({selectedDayOption.dateFormatted}).
+                    </p>
+                    <p className="text-[11px] text-white/40 mt-0.5">
+                      Selecione outro dia da semana acima para ver os horários livres.
+                    </p>
+                  </div>
                 )}
               </div>
 
@@ -668,40 +765,99 @@ export function JoinQueueModal({
           ) : (
             <>
               {formType === 'scheduled' && (
-                <div>
-                  <label className="block text-[10px] uppercase tracking-widest mb-1.5 font-bold text-gold">
-                    Horário do Agendamento (R$ {schedulingFee.toFixed(2)} Taxa)
-                  </label>
-                  {availableSlots.length > 0 ? (
-                    <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1 bg-black/30 rounded-xl border border-white/10 custom-scrollbar">
-                      {availableSlots.map(slot => {
-                        const isSel = formData.scheduledTime === slot;
+                <div className="space-y-3">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-[10px] uppercase tracking-widest font-bold text-gold flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>Escolha o Dia da Semana</span>
+                      </label>
+                      <span className="text-[10px] text-white/60 font-medium">
+                        {selectedDayOption.fullLabel} ({selectedDayOption.dateFormatted})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                      {weekDayOptions.map(dayOpt => {
+                        const isSelectedDay = (formData.scheduledDate || weekDayOptions[0].dateStr) === dayOpt.dateStr;
                         return (
                           <button
-                            key={slot}
+                            key={dayOpt.dateStr}
                             type="button"
-                            onClick={() => setFormData(prev => ({ ...prev, scheduledTime: slot }))}
-                            className={`py-2 px-1 rounded-lg text-xs font-mono font-bold border transition-all ${
-                              isSel
-                                ? 'bg-gold text-carbon border-gold shadow-sm'
-                                : 'bg-white/5 text-white/70 border-white/10 hover:border-gold/40 hover:text-white'
+                            onClick={() =>
+                              setFormData(prev => ({
+                                ...prev,
+                                scheduledDate: dayOpt.dateStr,
+                                scheduledTime: prev.scheduledDate === dayOpt.dateStr ? prev.scheduledTime : ''
+                              }))
+                            }
+                            className={`py-2 px-1 rounded-xl border text-center transition-all flex flex-col items-center justify-center relative ${
+                              isSelectedDay
+                                ? 'bg-gold text-carbon border-gold shadow-md shadow-gold/20'
+                                : 'bg-white/5 border-white/10 text-white/70 hover:border-gold/40 hover:text-white'
                             }`}
                           >
-                            {slot}
+                            <span className="text-[11px] font-extrabold leading-tight">
+                              {dayOpt.shortLabel}
+                            </span>
+                            <span className={`text-[9px] font-mono mt-0.5 ${isSelectedDay ? 'text-carbon/80 font-bold' : 'text-white/40'}`}>
+                              {dayOpt.dateFormatted}
+                            </span>
+                            {dayOpt.isToday && (
+                              <span
+                                className={`mt-0.5 text-[7px] uppercase font-black px-1 rounded ${
+                                  isSelectedDay ? 'bg-carbon/20 text-carbon' : 'bg-gold/20 text-gold'
+                                }`}
+                              >
+                                Hoje
+                              </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
-                  ) : (
-                    <input 
-                      required
-                      value={formData.scheduledTime}
-                      onChange={(e) => setFormData({...formData, scheduledTime: e.target.value})}
-                      type="time" 
-                      className="w-full bg-gold/10 border border-gold/30 rounded-xl py-2.5 px-4 focus:outline-none focus:border-gold text-sm text-gold font-bold"
-                    />
-                  )}
-                  <p className="text-[10px] text-white/40 mt-2">A taxa de agendamento é somada ao valor final dos serviços.</p>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-[10px] uppercase tracking-widest font-bold text-gold">
+                        Horários Disponíveis — {selectedDayOption.shortLabel} ({selectedDayOption.dateFormatted}) (R$ {schedulingFee.toFixed(2)} Taxa)
+                      </label>
+                      <span className="text-[10px] text-white/40 font-mono">
+                        {availableSlots.length} {availableSlots.length === 1 ? 'horário' : 'horários'}
+                      </span>
+                    </div>
+                    {availableSlots.length > 0 ? (
+                      <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto p-1.5 bg-black/30 rounded-xl border border-white/10 custom-scrollbar">
+                        {availableSlots.map(slot => {
+                          const isSel = formData.scheduledTime === slot;
+                          return (
+                            <button
+                              key={slot}
+                              type="button"
+                              onClick={() => setFormData(prev => ({ ...prev, scheduledTime: slot }))}
+                              className={`py-2 px-1 rounded-lg text-xs font-mono font-bold border transition-all ${
+                                isSel
+                                  ? 'bg-gold text-carbon border-gold shadow-sm'
+                                  : 'bg-white/5 text-white/70 border-white/10 hover:border-gold/40 hover:text-white'
+                              }`}
+                            >
+                              {slot}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 text-center">
+                        <p className="text-xs font-bold text-white/70">
+                          Nenhum horário disponível para {selectedDayOption.fullLabel} ({selectedDayOption.dateFormatted}).
+                        </p>
+                        <p className="text-[11px] text-white/40 mt-0.5">
+                          Selecione outro dia da semana acima para ver os horários livres.
+                        </p>
+                      </div>
+                    )}
+                    <p className="text-[10px] text-white/40 mt-2">A taxa de agendamento é somada ao valor final dos serviços.</p>
+                  </div>
                 </div>
               )}
 
@@ -924,7 +1080,7 @@ export function JoinQueueModal({
                 <span className="text-[10px] uppercase tracking-widest text-white/50 font-bold block">
                   {isVipOnlySchedule ? 'Resumo da Reserva VIP' : 'Valor Previsto'}
                 </span>
-                <span className="text-xs text-white/50">
+                <span className="text-xs text-white/50 block">
                   {isVipOnlySchedule
                     ? `${vipDuration}h de Sala VIP (${
                         vipPayment === 'vip_bonus'
@@ -937,6 +1093,12 @@ export function JoinQueueModal({
                     ? 'Nenhum item selecionado' 
                     : `${parsedSelected.length} ${parsedSelected.length === 1 ? 'item selecionado' : 'itens selecionados'}`}
                 </span>
+                {isScheduled && (
+                  <span className="text-[11px] text-gold font-bold mt-0.5 block">
+                    {selectedDayOption.fullLabel} ({selectedDayOption.dateFormatted})
+                    {formData.scheduledTime ? ` às ${formData.scheduledTime}` : ' • selecione um horário'}
+                  </span>
+                )}
               </div>
               <div className="text-right">
                 <span className="text-gold font-bold text-2xl font-mono block">
@@ -979,7 +1141,12 @@ export function JoinQueueModal({
 
           <button 
             type="submit"
-            className="w-full bg-gold hover:bg-gold-light text-carbon font-bold py-3.5 rounded-xl transition-all shadow-lg shadow-gold/20 flex items-center justify-center gap-2 mt-2"
+            disabled={isScheduled && (!formData.scheduledTime || !availableSlots.includes(formData.scheduledTime))}
+            className={`w-full font-bold py-3.5 rounded-xl transition-all flex items-center justify-center gap-2 mt-2 ${
+              isScheduled && (!formData.scheduledTime || !availableSlots.includes(formData.scheduledTime))
+                ? 'bg-white/10 text-white/40 cursor-not-allowed'
+                : 'bg-gold hover:bg-gold-light text-carbon shadow-lg shadow-gold/20'
+            }`}
           >
             <span>
               {isVipOnlySchedule

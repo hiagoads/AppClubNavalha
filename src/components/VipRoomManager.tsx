@@ -56,7 +56,25 @@ export function VipRoomManager() {
   } = useSettings();
 
   const { queue } = useQueue();
-  const vipScheduledBookings = (queue || []).filter(b => b.isVipSchedule);
+  const vipScheduledBookings = [...(queue || []).filter(b => b.isVipSchedule)].sort((a, b) => {
+    const dateA = a.scheduledDate || '';
+    const dateB = b.scheduledDate || '';
+    if (dateA !== dateB) return dateA.localeCompare(dateB);
+    return (a.scheduledTime || '').localeCompare(b.scheduledTime || '');
+  });
+
+  const formatVipBookingDay = (dateStr?: string) => {
+    if (!dateStr) return 'Hoje';
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return dateStr;
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const shortDays = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+    const jsD = new Date(y, m - 1, d);
+    const ddMm = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`;
+    if (dateStr === todayStr) return `Hoje (${shortDays[jsD.getDay()]} ${ddMm})`;
+    return `${shortDays[jsD.getDay()]} (${ddMm})`;
+  };
 
   const [activeFilter, setActiveFilter] = useState<'all' | 'occupied' | 'available' | 'maintenance'>('all');
   const [sessionTargetStation, setSessionTargetStation] = useState<VipStation | null>(null);
@@ -286,7 +304,7 @@ export function VipRoomManager() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10px] font-bold text-gold uppercase tracking-wider bg-gold/15 px-2 py-0.5 rounded border border-gold/30">
-                        Horário: {vb.scheduledTime || '-'}
+                        {formatVipBookingDay(vb.scheduledDate)} • {vb.scheduledTime || '-'}
                       </span>
                       {vb.vipPaymentMethod === 'vip_bonus' ? (
                         <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded border border-emerald-500/30">
